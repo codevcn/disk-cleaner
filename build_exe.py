@@ -221,6 +221,8 @@ def build_executable(version_override: Optional[str] = None) -> bool:
 
     # Step 4: Run PyInstaller into temporary dist directory
     print("[4/6] Compiling single-file binary with PyInstaller...")
+    add_data_delimiter = ";" if sys.platform == "win32" else ":"
+    rules_dir = ROOT_DIR / "disk_investigator" / "rules"
     cmd = [
         sys.executable,
         "-m",
@@ -232,7 +234,12 @@ def build_executable(version_override: Optional[str] = None) -> bool:
         f"--distpath={str(BUILD_DIST_DIR)}",
         f"--workpath={str(BUILD_WORK_DIR)}",
         f"--specpath={str(BUILD_WORK_DIR)}",
+        "--hidden-import=tkinter",
+        "--hidden-import=tkinter.ttk",
+        "--hidden-import=disk_investigator.cleanup.approval_gui",
     ]
+    if rules_dir.is_dir():
+        cmd.append(f"--add-data={str(rules_dir)}{add_data_delimiter}disk_investigator/rules")
     if ICON_FILE.exists():
         cmd.append(f"--icon={str(ICON_FILE)}")
     cmd.append(str(ENTRY_POINT))

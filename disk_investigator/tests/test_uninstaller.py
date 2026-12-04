@@ -482,6 +482,7 @@ class TestUninstallEngine(unittest.TestCase):
         secret_file.write_text("SENSITIVE FINANCIAL DATA", encoding="utf-8")
 
         junction_link = self.install_dir / "cache" / "escape_junction"
+        junction_link.parent.mkdir(parents=True, exist_ok=True)
         junction_created = False
 
         if sys.platform == "win32":
@@ -490,38 +491,41 @@ class TestUninstallEngine(unittest.TestCase):
                 _winapi.CreateJunction(str(outside_sensitive), str(junction_link))
                 junction_created = True
             except Exception:
-                try:
-                    import subprocess
-                    subprocess.run(["cmd", "/c", "mklink", "/J", str(junction_link), str(outside_sensitive)], check=True)
-                    junction_created = True
-                except Exception:
-                    pass
-
-        if not junction_created:
-            try:
-                os.symlink(str(outside_sensitive), str(junction_link), target_is_directory=True)
+                import subprocess
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(junction_link), str(outside_sensitive)], check=True)
                 junction_created = True
-            except Exception:
-                self.skipTest("Junction / symlink creation not supported on this platform/filesystem.")
+        else:
+            os.symlink(str(outside_sensitive), str(junction_link), target_is_directory=True)
+            junction_created = True
 
-        # Verify scope validation rejects junction target
-        target_path_via_junction = junction_link / "secret.json"
-        allowed_roots = [self.install_dir, self.skill_dir]
-        is_safe = UninstallEngine.is_within_scope(target_path_via_junction, allowed_roots)
-        self.assertFalse(is_safe, "Junction pointing outside allowed roots must fail is_within_scope")
+        self.assertTrue(junction_created, "Expected real directory junction creation to succeed")
+        self.assertTrue(os.path.lexists(str(junction_link)))
 
-        # Run uninstaller with purge_data=True
-        res = UninstallEngine.execute(
-            purge_data=True,
-            silent=True,
-            install_dir_override=self.install_dir,
-            bin_dir_override=self.bin_dir,
-            skill_dir_override=self.skill_dir,
-        )
+        try:
+            # Verify scope validation rejects junction target
+            target_path_via_junction = junction_link / "secret.json"
+            allowed_roots = [self.install_dir, self.skill_dir]
+            is_safe = UninstallEngine.is_within_scope(target_path_via_junction, allowed_roots)
+            self.assertFalse(is_safe, "Junction pointing outside allowed roots must fail is_within_scope")
 
-        # Invariant: The outside secret file MUST NEVER be touched or deleted!
-        self.assertTrue(secret_file.exists(), "Outside sensitive file behind junction must NEVER be deleted")
-        self.assertEqual(secret_file.read_text(encoding="utf-8"), "SENSITIVE FINANCIAL DATA")
+            # Run uninstaller with purge_data=True
+            res = UninstallEngine.execute(
+                purge_data=True,
+                silent=True,
+                install_dir_override=self.install_dir,
+                bin_dir_override=self.bin_dir,
+                skill_dir_override=self.skill_dir,
+            )
+
+            # Invariant: The outside secret file MUST NEVER be touched or deleted!
+            self.assertTrue(secret_file.exists(), "Outside sensitive file behind junction must NEVER be deleted")
+            self.assertEqual(secret_file.read_text(encoding="utf-8"), "SENSITIVE FINANCIAL DATA")
+        finally:
+            if os.path.lexists(str(junction_link)):
+                try:
+                    os.rmdir(str(junction_link))
+                except OSError:
+                    pass
 
     @patch("disk_investigator.lifecycle.uninstall_core.check_process_state", return_value=ProcessState.NOT_RUNNING)
     @patch("disk_investigator.lifecycle.uninstall_core.remove_bin_from_user_path", return_value=False)

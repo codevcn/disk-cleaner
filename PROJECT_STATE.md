@@ -138,5 +138,27 @@
   - Both success and rollback E2E tests fully pass with packaged `disk_investigator.exe` and `disk-investigator-setup.exe`.
   - Test suite expanded to 187 tests (187/187 passed, 100% green).
 
-## 9. Current Status
-- **Status**: V2.4.4 Production Release. Fully hardened across 187 unit, lifecycle, invariant, and packaged E2E tests.
+## 9. Completed Milestones (V2.6.0 Trust & Safety Foundation — Restricted Preview)
+- [x] Native COM Recycle Bin (`platform/windows/recycle_bin.py`) + BitBucket pre-flight eligibility & `restore_recycled_item` (verified on disposable NTFS fixtures) + `RestrictedPreviewRecycleBackend` (`RECYCLE_BACKEND_PENDING_NATIVE_VERIFICATION`, no bypass) for public pre-release binaries.
+- [x] Native Tkinter Human Approval GUI (`cleanup/approval_gui.py`) rejecting headless/piped stdin and binding single-use nonces.
+- [x] CLI `execute-plan` status/exit-code contract (`0=dry_run/success`, `1=failed`, `2=cancelled`, `3=partial`, `4=uncertain`, `5=skipped`; valid JSON emitted across all outcomes).
+- [x] NTFS `FileIdInfo`, ancestor reparse checks, hardlink/ADS/placeholder guards, and `sha256-stat-tree-v1` fingerprinting (`platform/windows/file_identity.py`, `filesystem.py`).
+- [x] DPAPI per-user HMAC key storage + win32 owner-only DACL (`platform/windows/dpapi.py`), Schema `v3` strict parsing, TTL expiry, and cross-process `.lck` lease (`cleanup/concurrency.py`).
+- [x] Unified `ActionResult` status accounting across all 6 recycle handlers; global `docker`/`npm`/`pip` CLI purges downgraded to `REVIEW_ONLY` (`DOCKER_PRUNE_SCOPE_UNVERIFIED` / `CLI_PURGE_SCOPE_UNVERIFIED`).
+- [x] Stdlib JSON Declarative Rule Engine (`detectors/rule_engine/`) + 13 priority ecosystems (`rules/`) with compiled `D07` investigation-only barriers.
+- [x] Portable Multi-Agent Skill package (`skills/disk-cleanup/` for Antigravity, Codex CLI, Claude Code) + security/compatibility docs (`SECURITY.md`, `CHANGELOG.md`, `docs/`) + pre-release/draft channel protection in `UpdateEngine` + `UNINSTALL-FINAL-06` NTFS junction fixture fixed.
+
+## 10. Deferred Post-Release Verification Register (Mandatory GA Blockers)
+
+Per `ACR-01` (`UPGRADE-V260-S1`), these items remain open blockers for any General Availability (`GA`) release and are tracked independently of pre-release approval:
+
+| ID | Deferred Verification Requirement | GA Blocker |
+|---|---|---|
+| `PV01` | Native Windows verification of disabled Recycle Bin (`NukeOnDelete=1` / Explorer policy) | **Yes** |
+| `PV02` | Native Windows verification of Recycle Bin quota exhaustion & eviction safety | **Yes** |
+| `PV03` | Clean Python-free Windows 11 VM verification (`Level B`) of packaged EXEs | **Yes** |
+| `PV04` | Native isolated Windows Registry `HKCU\Environment\Path` lifecycle verification | **Yes** |
+| `PV05` | Full regression verification upon re-enabling destructive recycle execution | **Yes** |
+
+## 11. Current Status
+- **Status**: `v2.6.0` Pre-release Restricted Preview (`disk_investigator.__version__ == "2.6.0"`). Public GA distribution and stable automatic updates remain withheld pending `PV01–PV05`. See [Verification Report](docs/reports/v2.6.0-verification-report.md).

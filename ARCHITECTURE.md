@@ -69,27 +69,28 @@ The system enforces a strict, layered separation between **Reasoning**, **Ecosys
                                                  │
                                                  ▼
                       +───────────────────────────────────────────────────────+
-                      |              Plan Generator (Schema v2)               |
-                      |  - Itemized CleanupPlan v2 with HMAC-SHA256 signature |
-                      |  - Rejection of overlapping descendant items          |
-                      |  - Semantic provenance & action_binding per PlanItem  |
+                      |              Plan Generator (Schema v3)               |
+                      |  - DPAPI-protected HMAC-SHA256 signature & TTL expiry |
+                      |  - NTFS FileIdInfo + sha256-stat-tree-v1 snapshots    |
+                      |  - Compiled D07 investigation-only barrier            |
                       +───────────────────────────────────────────────────────+
                                                  │
                                                  ▼
                       =========================================================
-                      [        HUMAN APPROVAL GATE - STRICT CONFIRMATION      ]
+                      [    NATIVE TKINTER HUMAN APPROVAL GATE (NO BYPASS)     ]
                       =========================================================
-                                                 │ (Explicit Approved item_ids)
+                                                 │ (Single-Use Selection Grant)
                                                  ▼
                       +───────────────────────────────────────────────────────+
                       |     Safe Executor & Action Registry (cleanup/)        |
-                      |  - Schema version 2 enforcement (rejects legacy v1)   |
-                      |  - HMAC-SHA256 signature verification over all fields |
-                      |  - Target binding & cache path semantic pre-flight    |
-                      |  - TOCTOU mtime & size pre-flight check               |
+                      |  - Schema version 3 strict parser & expiration check  |
+                      |  - Cross-process execution lock + HMAC verification   |
+                      |  - Target binding & D07 structural policy validation  |
+                      |  - COM PreDeleteItem TOCTOU & NTFS identity check     |
                       |  - Fail-closed tri-state process guard (never kills)  |
-                      |  - Typed handlers: NPM, PIP, Docker, Caches           |
-                      |  - Windows Shell Recycle Bin (SHFileOperationW)       |
+                      |  - CLI purges (`npm`/`pip`/`docker`): REVIEW_ONLY     |
+                      |  - COM IFileOperation + RestrictedPreview gate      |
+                      |  - CLI contract: JSON status + exit codes 0..5      |
                       +───────────────────────────────────────────────────────+
 ```
 
@@ -105,7 +106,9 @@ The system enforces a strict, layered separation between **Reasoning**, **Ecosys
 | **Modular Detectors** | `detectors/` | Subpackages for `system`, `browser`, `office`, `creator`, `streaming`, `gaming`, `developer`, `ai_ml`, and `general`. |
 | **Artifact Correlator** | `services/artifact_correlator.py` | Deduplicates artifacts for the same canonical path, resolves conflicting risk/action attributes conservatively (non-cleanup actions strictly override cleanup), and prevents double-counting nested bytes. |
 | **Policy Engine** | `classifiers/artifact_policy.py` | 3-tier security guardrails ensuring user documents, original footage, email archives, medical records, and running app caches are protected from deletion. |
-| **Typed Action Framework** | `cleanup/action_registry.py` | Dispatches typed actions (`BROWSER_CACHE_PURGE`, `CREATOR_CACHE_PURGE`, etc.) and enforces tri-state process running checks (`check_process_state`) to prevent killing active user apps. |
-| **Plan Generator v2** | `cleanup/plan_generator.py` | Prepares auditable `CleanupPlan` (Schema v2) with cryptographic HMAC-SHA256 signature covering semantic provenance (`artifact_id`, `domain`, `category`, `action_binding`) and eliminates overlapping items. Strict allowlist for executable actions. |
-| **Safe Executor** | `cleanup/safe_executor.py` | Enforces Schema v2, verifies HMAC signature, validates target binding against allowed roots and genuine cache markers, verifies process states (fail-closed skip on RUNNING or UNKNOWN), conducts TOCTOU pre-flight verification, and moves files to Windows Recycle Bin via `SHFileOperationW`. |
-| **Agent Skill** | `skills/disk-cleanup/SKILL.md` | Skill definition providing natural conversational workflows for Antigravity AI agents on Windows 11. |
+| **Typed Action Framework** | `cleanup/action_registry.py` | Dispatches typed actions (`BROWSER_CACHE_PURGE`, `CREATOR_CACHE_PURGE`, etc.), enforces tri-state process guards (`check_process_state`), and fails closed for `REVIEW_ONLY` CLI purges (`DOCKER_PRUNE_SCOPE_UNVERIFIED` / `CLI_PURGE_SCOPE_UNVERIFIED`). |
+| **Plan Generator v3** | `cleanup/plan_generator.py` | Prepares auditable `CleanupPlan` (Schema `v3`, `expires_at` TTL) with DPAPI-keyed HMAC-SHA256 signature, NTFS `FileIdInfo` + `sha256-stat-tree-v1` snapshots, overlapping-item removal, and compiled D07 barrier. |
+| **Safe Executor** | `cleanup/safe_executor.py` | Enforces Schema `v3` strict parsing, expiry, concurrency lease, Native Tkinter GUI single-use `ApprovalGrant`, policy/structure validation, tri-state process guard, COM `IFileOperation` + `PreDeleteItem` TOCTOU checks, and `RestrictedPreviewRecycleBackend` (`RECYCLE_BACKEND_PENDING_NATIVE_VERIFICATION`) on public preview builds. |
+| **Platform Win32** | `platform/windows/` | DPAPI key storage + owner-only DACL, NTFS identity & `sha256-stat-tree-v1`, fixed-volume/ADS/placeholder checks, pure `ctypes` COM `IFileOperation` Recycle Bin & restore. |
+| **Declarative Rules** | `detectors/rule_engine/`, `rules/` | Stdlib JSON schema `v1.0` validator & bounded non-reparse matcher covering 13 priority browser/dev/Android/AI-agent ecosystems. |
+| **Portable Skill** | `skills/disk-cleanup/` | Multi-agent skill package (`SKILL.md`, `agents/openai.yaml`, `adapters/claude-code/SKILL.md`, `references/*`). |

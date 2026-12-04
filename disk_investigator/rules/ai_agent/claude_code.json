@@ -1,0 +1,87 @@
+{
+  "schema_version": "1.0",
+  "rule_id": "ai_agent.claude_code.v1",
+  "ecosystem": "Claude Code",
+  "capability_id": "ai_agent.claude_code",
+  "domain": "ai_ml",
+  "owner_app": "claude_code",
+  "mode": "investigation_only",
+  "budget": {
+    "max_depth": 4,
+    "max_entries": 10000,
+    "max_candidates": 40,
+    "timeout_sec": 5.0
+  },
+  "targets": [
+    {
+      "name": "claude_code_projects",
+      "base_token": "USER_HOME",
+      "pattern": ".claude\\projects",
+      "artifact_type": "claude_code_sessions",
+      "category": "database",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Claude Code session transcripts and project history (investigation-only)"
+    },
+    {
+      "name": "claude_code_debug",
+      "base_token": "USER_HOME",
+      "pattern": ".claude\\debug",
+      "artifact_type": "claude_code_logs",
+      "category": "log",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "MEDIUM",
+      "regenerability": "PARTIAL",
+      "recovery_cost": "HIGH",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Claude Code debug logs (investigation-only)"
+    },
+    {
+      "name": "claude_code_skills_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".claude\\skills",
+      "artifact_type": "claude_code_skills",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "User installed Claude Code skills (strictly protected)"
+    },
+    {
+      "name": "claude_code_settings_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".claude\\settings.json",
+      "artifact_type": "claude_code_config",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "file",
+      "description": "Claude Code settings file (strictly protected)"
+    },
+    {
+      "name": "claude_code_credentials_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".claude\\.credentials.json",
+      "artifact_type": "claude_code_credentials",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "file",
+      "description": "Claude Code OAuth credentials (strictly protected)"
+    }
+  ]
+}

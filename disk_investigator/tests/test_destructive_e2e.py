@@ -9,20 +9,50 @@ Validates:
 5. Fail-closed behavior on missing or empty item selections.
 """
 
+import datetime
 import os
 import tempfile
 import time
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from disk_investigator.classifiers import Disposition, RiskLevel
 from disk_investigator.cleanup import (
     ActionType,
+    ApprovalGrant,
+    ApprovalRequest,
     CleanupPlan,
+    ExecutionStatus,
     PlanGenerator,
     PlanItem,
     SafeExecutor,
 )
 from disk_investigator.models import RecommendedAction, UserDataProbability
+from disk_investigator.platform.windows.recycle_bin import (
+    RECYCLE_BACKEND_PENDING_NATIVE_VERIFICATION,
+    WindowsIFileOperationBackend,
+)
+
+
+class _TestAutoApproveProvider:
+    """In-memory test-only ApprovalProvider injected strictly via source DI."""
+
+    def request_approval(self, request: ApprovalRequest) -> ApprovalGrant:
+        return ApprovalGrant(
+            plan_id=request.plan_id,
+            plan_hash=request.plan_hash,
+            selected_item_ids=request.selected_item_ids,
+            selection_hash=request.selection_hash,
+            session_nonce=request.session_nonce,
+            approved_at_mono=request.created_at_mono,
+            expires_at_mono=request.expires_at_mono,
+            decision="APPROVED",
+        )
+
+
+def _future_iso(seconds: int = 1800) -> str:
+    return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=seconds)).isoformat()
 
 
 class TestDestructiveE2E(unittest.TestCase):
@@ -61,8 +91,12 @@ class TestDestructiveE2E(unittest.TestCase):
         plan = planner.generate_plan(target_root=self.base, candidates=candidates)
         self.assertEqual(plan.total_items, 1)
 
-        executor = SafeExecutor()
-        # Execute with dry_run = False
+        executor = SafeExecutor(
+            cache_dir=self.plans_dir,
+            approval_provider=_TestAutoApproveProvider(),
+            recycle_backend=WindowsIFileOperationBackend(),
+        )
+        # Execute with dry_run = False on disposable NTFS COM fixture (C21)
         res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
 
         # 1. Verification of execution result
@@ -101,7 +135,7 @@ class TestDestructiveE2E(unittest.TestCase):
         new_mtime = time.time() + 100
         os.utime(target_file, (new_mtime, new_mtime))
 
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
         res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
 
         # Preflight must catch the drift and refuse
@@ -141,7 +175,7 @@ class TestDestructiveE2E(unittest.TestCase):
         self.assertTrue(os.path.isjunction(victim_dir))
 
         try:
-            executor = SafeExecutor()
+            executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
             res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
 
             self.assertEqual(res.succeeded_count, 0)
@@ -178,12 +212,12 @@ class TestDestructiveE2E(unittest.TestCase):
         with open(target_file, "ab") as f:
             f.write(b"APPENDED UNEXPECTED BYTES")
 
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
         res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
 
         self.assertEqual(res.succeeded_count, 0)
         self.assertEqual(res.failed_count, 1)
-        self.assertIn("File size changed", res.failed_items[0]["error"])
+        self.assertIn("STALE_PLAN", res.failed_items[0]["error"])
         self.assertTrue(os.path.exists(target_file))
 
     def test_plan_hash_tamper_refusal(self):
@@ -228,11 +262,13 @@ class TestDestructiveE2E(unittest.TestCase):
             immediate_reclaimable_bytes=0,
             recycle_bin_bytes=1000,
             potential_reclaim_bytes=1000,
+            recommended_action=RecommendedAction.RECYCLE_KNOWN_CACHE.value,
         )
         plan = CleanupPlan(
             plan_id="plan_unc12345",
             target_root="\\\\remote-storage\\volume1",
             created_at=time.ctime(),
+            expires_at=_future_iso(),
             total_items=1,
             total_candidate_bytes=1000,
             total_immediate_reclaimable_bytes=0,
@@ -240,7 +276,7 @@ class TestDestructiveE2E(unittest.TestCase):
             total_potential_reclaim_bytes=1000,
             items=[unc_item],
         )
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
         from disk_investigator.cleanup.plan_generator import compute_plan_hash
         plan.plan_hash = compute_plan_hash(
             plan.plan_id,
@@ -253,6 +289,7 @@ class TestDestructiveE2E(unittest.TestCase):
             total_immediate_reclaimable_bytes=0,
             total_recycle_bin_bytes=1000,
             total_potential_reclaim_bytes=1000,
+            expires_at=plan.expires_at,
         )
 
         res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
@@ -266,6 +303,7 @@ class TestDestructiveE2E(unittest.TestCase):
             plan_id="plan_nohash123",
             target_root=self.base,
             created_at=time.ctime(),
+            expires_at=_future_iso(),
             total_items=1,
             total_candidate_bytes=10,
             total_immediate_reclaimable_bytes=0,
@@ -274,13 +312,13 @@ class TestDestructiveE2E(unittest.TestCase):
             plan_hash="",  # Missing hash
             items=[PlanItem(1, os.path.join(self.base, "f.tmp"), "file", 10, time.time(), RiskLevel.LOW, Disposition.CLEANABLE, ActionType.RECYCLE_PATH, "desc", 0, 10, 10)],
         )
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
         with self.assertRaises(ValueError) as ctx:
             executor.execute(plan=plan, item_ids=[1], dry_run=False)
         self.assertIn("Missing or invalid plan_hash", str(ctx.exception))
 
     def test_stat_verification_failure_refusal(self):
-        """Case 3f: If size/mtime cannot be verified (e.g. PermissionError), preflight must fail-closed."""
+        """Case 3f: If identity/stat cannot be verified (e.g. PermissionError), preflight must fail-closed."""
         from unittest.mock import patch
 
         target_file = os.path.join(self.base, "unreadable_victim.tmp")
@@ -299,9 +337,9 @@ class TestDestructiveE2E(unittest.TestCase):
             }],
         )
 
-        executor = SafeExecutor()
-        # Mock os.path.getsize to simulate unreadable file permissions
-        with patch("os.path.getsize", side_effect=PermissionError("Access denied by OS")):
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
+        # Mock query_file_identity to simulate unreadable OS identity permissions
+        with patch("disk_investigator.platform.windows.file_identity.query_file_identity", side_effect=PermissionError("Access denied by OS")):
             res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
             self.assertEqual(res.succeeded_count, 0)
             self.assertEqual(res.failed_count, 1)
@@ -339,7 +377,7 @@ class TestDestructiveE2E(unittest.TestCase):
         _winapi.CreateJunction(target_bait, parent_dir)
 
         try:
-            executor = SafeExecutor()
+            executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
             res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
             self.assertEqual(res.succeeded_count, 0)
             self.assertEqual(res.failed_count, 1)
@@ -368,7 +406,7 @@ class TestDestructiveE2E(unittest.TestCase):
             }],
         )
 
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
         with patch("disk_investigator.cleanup.safe_executor.is_safe_fixed_drive", return_value=False):
             res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
             self.assertEqual(res.succeeded_count, 0)
@@ -390,6 +428,7 @@ class TestDestructiveE2E(unittest.TestCase):
             immediate_reclaimable_bytes=0,
             recycle_bin_bytes=300000,
             potential_reclaim_bytes=300000,
+            recommended_action=RecommendedAction.RECYCLE_KNOWN_CACHE.value,
         )
 
         from disk_investigator.cleanup.plan_generator import compute_plan_hash
@@ -397,6 +436,7 @@ class TestDestructiveE2E(unittest.TestCase):
             plan_id="plan_tamper99",
             target_root="C:\\Windows",
             created_at=time.ctime(),
+            expires_at=_future_iso(),
             total_items=1,
             total_candidate_bytes=300000,
             total_immediate_reclaimable_bytes=0,
@@ -404,7 +444,7 @@ class TestDestructiveE2E(unittest.TestCase):
             total_potential_reclaim_bytes=300000,
             items=[tampered_item],
         )
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
         tampered_plan.plan_hash = compute_plan_hash(
             tampered_plan.plan_id,
             tampered_plan.target_root,
@@ -416,6 +456,7 @@ class TestDestructiveE2E(unittest.TestCase):
             total_immediate_reclaimable_bytes=0,
             total_recycle_bin_bytes=300000,
             total_potential_reclaim_bytes=300000,
+            expires_at=tampered_plan.expires_at,
         )
 
         res = executor.execute(plan=tampered_plan, item_ids=[1], dry_run=False)
@@ -508,6 +549,7 @@ class TestDestructiveE2E(unittest.TestCase):
             total_immediate_reclaimable_bytes=plan.total_immediate_reclaimable_bytes,
             total_recycle_bin_bytes=plan.total_recycle_bin_bytes,
             total_potential_reclaim_bytes=plan.total_potential_reclaim_bytes,
+            expires_at=plan.expires_at,
         )
 
         with self.assertRaises(PlanIntegrityError) as ctx:
@@ -533,11 +575,13 @@ class TestDestructiveE2E(unittest.TestCase):
             immediate_reclaimable_bytes=0,
             recycle_bin_bytes=100,
             potential_reclaim_bytes=100,
+            recommended_action=RecommendedAction.RECYCLE_KNOWN_CACHE.value,
         )
         plan = CleanupPlan(
             plan_id="plan_alias83",
             target_root=r"C:\PROGRA~1",
             created_at=time.ctime(),
+            expires_at=_future_iso(),
             total_items=1,
             total_candidate_bytes=100,
             total_immediate_reclaimable_bytes=0,
@@ -545,7 +589,7 @@ class TestDestructiveE2E(unittest.TestCase):
             total_potential_reclaim_bytes=100,
             items=[alias_item],
         )
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
         from disk_investigator.cleanup.plan_generator import compute_plan_hash
         plan.plan_hash = compute_plan_hash(
             plan.plan_id,
@@ -558,6 +602,7 @@ class TestDestructiveE2E(unittest.TestCase):
             total_immediate_reclaimable_bytes=0,
             total_recycle_bin_bytes=100,
             total_potential_reclaim_bytes=100,
+            expires_at=plan.expires_at,
         )
         res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
         self.assertEqual(res.succeeded_count, 0)
@@ -589,17 +634,18 @@ class TestDestructiveE2E(unittest.TestCase):
             recycle_bin_bytes=10, potential_reclaim_bytes=10,
         )
         plan = CleanupPlan(
-            plan_id="plan_dup_ids", target_root=self.base, created_at=time.ctime(), total_items=2,
+            plan_id="plan_dup_ids", target_root=self.base, created_at=time.ctime(), expires_at=_future_iso(), total_items=2,
             total_candidate_bytes=20, total_immediate_reclaimable_bytes=0, total_recycle_bin_bytes=20,
             total_potential_reclaim_bytes=20, items=[item_a, item_b],
         )
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
         from disk_investigator.cleanup.plan_generator import compute_plan_hash
         plan.plan_hash = compute_plan_hash(
             plan.plan_id, plan.target_root, plan.created_at, plan.items,
             secret_key=executor.secret_key,
             total_items=2, total_candidate_bytes=20, total_immediate_reclaimable_bytes=0,
             total_recycle_bin_bytes=20, total_potential_reclaim_bytes=20,
+            expires_at=plan.expires_at,
         )
         with self.assertRaises(ValueError) as ctx:
             executor.execute(plan=plan, item_ids=[1], dry_run=False)
@@ -610,8 +656,8 @@ class TestDestructiveE2E(unittest.TestCase):
         from unittest.mock import patch
         from disk_investigator.path_policy import is_cloud_sync_path
 
-        fake_alias = r"C:\Users\dell\ONEDRI~1\Documents\victim.tmp"
-        resolved_fake = r"C:\Users\dell\OneDrive\Documents\victim.tmp"
+        fake_alias = r"C:\Users\ExampleUser\ONEDRI~1\Documents\victim.tmp"
+        resolved_fake = r"C:\Users\ExampleUser\OneDrive\Documents\victim.tmp"
 
         with patch("disk_investigator.path_policy.resolve_windows_aliases", return_value=resolved_fake):
             self.assertTrue(is_cloud_sync_path(fake_alias))
@@ -629,8 +675,9 @@ class TestDestructiveE2E(unittest.TestCase):
                 immediate_reclaimable_bytes=0,
                 recycle_bin_bytes=100,
                 potential_reclaim_bytes=100,
+                recommended_action=RecommendedAction.RECYCLE_KNOWN_CACHE.value,
             )
-            executor = SafeExecutor()
+            executor = SafeExecutor(cache_dir=self.plans_dir)
             err = executor.preflight_check(alias_item)
             self.assertIsNotNone(err)
             self.assertIn("SECURITY REFUSAL", err)
@@ -676,11 +723,276 @@ class TestDestructiveE2E(unittest.TestCase):
             }],
         )
 
-        executor = SafeExecutor(cache_dir=os.path.join(self.base, "plans"))
+        executor = SafeExecutor(
+            cache_dir=os.path.join(self.base, "plans"),
+            approval_provider=_TestAutoApproveProvider(),
+            recycle_backend=WindowsIFileOperationBackend(),
+        )
         res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
         self.assertEqual(res.succeeded_count, 1)
         drive, _ = os.path.splitdrive(self.base)
         self.assertIn(f"{drive.upper()}\\", res.observed_volume_deltas)
+
+    def test_production_default_safe_executor_refuses_recycle_without_bypass(self):
+        """ACR-01 §1.1 / C21: Default production SafeExecutor refuses destructive recycle cleanly."""
+        target_file = os.path.join(self.base, "restricted_preview_victim.tmp")
+        with open(target_file, "wb") as f:
+            f.write(b"KEEP_ME_UNTOUCHED_IN_PREVIEW")
+
+        planner = PlanGenerator(cache_dir=self.plans_dir)
+        plan = planner.generate_plan(
+            target_root=self.base,
+            candidates=[{
+                "path": target_file,
+                "artifact_type": "temporary",
+                "logical_bytes": 27,
+                "recommended_action": RecommendedAction.RECYCLE_KNOWN_CACHE,
+                "user_data_probability": UserDataProbability.LOW,
+            }],
+        )
+        self.assertEqual(plan.total_items, 1)
+
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
+        res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
+        self.assertEqual(res.overall_status, "FAILED")
+        self.assertEqual(res.succeeded_count, 0)
+        self.assertEqual(res.failed_count, 1)
+        self.assertEqual(res.recycle_bin_bytes, 0)
+        self.assertEqual(res.failed_items[0]["status"], RECYCLE_BACKEND_PENDING_NATIVE_VERIFICATION)
+        self.assertTrue(os.path.exists(target_file))
+        with open(target_file, "rb") as f:
+            self.assertEqual(f.read(), b"KEEP_ME_UNTOUCHED_IN_PREVIEW")
+
+    def test_c18_three_race_barriers_traversal_dispatch_and_com_predelete(self):
+        """S1-A05 / C18: Deterministic tests for traversal-time race, post-approval race, and post-dispatch pre-COM PreDeleteItem race."""
+        from disk_investigator.cleanup import RecyclePathHandler
+        from disk_investigator.platform.windows.file_identity import capture_target_snapshot, verify_target_snapshot
+
+        tdir = Path(self.base) / "race_barriers_dir"
+        (tdir / "sub").mkdir(parents=True, exist_ok=True)
+        f1 = tdir / "sub" / "a.bin"
+        f2 = tdir / "sub" / "b.bin"
+        sib = Path(self.base) / "sibling_barrier.tmp"
+        f1.write_bytes(b"AAAA")
+        f2.write_bytes(b"BBBB")
+        sib.write_bytes(b"SIBLING_SAFE")
+
+        # Barrier 1: Mutation DURING compute_directory_fingerprint / capture_target_snapshot traversal
+        orig_scandir = os.scandir
+        injected_mid_walk = False
+
+        class _RacyScandirCtx:
+            def __init__(self, path):
+                self._ctx = orig_scandir(path)
+                self._path = str(path)
+
+            def __enter__(self):
+                return self._ctx.__enter__()
+
+            def __exit__(self, *args):
+                nonlocal injected_mid_walk
+                res = self._ctx.__exit__(*args)
+                if not injected_mid_walk and self._path.endswith("sub"):
+                    injected_mid_walk = True
+                    (tdir / "sub" / "race_added.bin").write_bytes(b"RACED_MID_WALK")
+                return res
+
+        with patch("disk_investigator.platform.windows.file_identity.os.scandir", side_effect=_RacyScandirCtx):
+            raced_snap = capture_target_snapshot(str(tdir))
+        self.assertTrue(injected_mid_walk)
+        # Immediate post-capture validation MUST detect the mid-traversal directory mutation
+        err_barrier1 = verify_target_snapshot(str(tdir), raced_snap)
+        self.assertIsNotNone(err_barrier1)
+
+        # Barrier 3: Mutation AFTER post-approval preflight_check pass, RIGHT BEFORE COM PreDeleteItem fires
+        planner = PlanGenerator(cache_dir=self.plans_dir)
+        plan = planner.generate_plan(
+            target_root=self.base,
+            candidates=[{
+                "path": str(tdir),
+                "artifact_type": "temporary",
+                "logical_bytes": 32,
+                "recommended_action": RecommendedAction.RECYCLE_KNOWN_CACHE,
+                "user_data_probability": UserDataProbability.LOW,
+            }],
+        )
+
+        orig_exec = RecyclePathHandler.execute
+        raced_pre_com = False
+
+        def _racy_handler_execute(handler_self, item, dry_run=False, context=None):
+            nonlocal raced_pre_com
+            if not dry_run and not raced_pre_com:
+                raced_pre_com = True
+                f1.write_bytes(b"MUTATED_AFTER_DISPATCH_BEFORE_COM")
+            return orig_exec(handler_self, item, dry_run=dry_run, context=context)
+
+        ex = SafeExecutor(
+            cache_dir=self.plans_dir,
+            approval_provider=_TestAutoApproveProvider(),
+            recycle_backend=WindowsIFileOperationBackend(),
+        )
+        with patch.object(RecyclePathHandler, "execute", _racy_handler_execute):
+            res = ex.execute(plan=plan, item_ids=[1], dry_run=False)
+
+        self.assertTrue(raced_pre_com)
+        self.assertEqual(res.succeeded_count, 0)
+        self.assertEqual(res.skipped_count, 1)
+        self.assertEqual(res.skipped_items[0]["status"], "PRE_DELETE_GUARD_ABORTED")
+        self.assertTrue(tdir.exists())
+        self.assertEqual(f1.read_bytes(), b"MUTATED_AFTER_DISPATCH_BEFORE_COM")
+        self.assertEqual(sib.read_bytes(), b"SIBLING_SAFE")
+
+    def test_c21_real_com_predelete_abort_and_startoperations_cancel_preserve_fixtures(self):
+        """S1-A08 / C21: Actual COM PreDeleteItem validator abort and COM StartOperations E_ABORT cancellation traces."""
+        import ctypes
+        import ctypes.wintypes as wt
+        from disk_investigator.platform.windows.file_identity import query_file_identity
+        from disk_investigator.platform.windows.recycle_bin import (
+            CLSCTX_ALL,
+            COINIT_APARTMENTTHREADED,
+            COINIT_DISABLE_OLE1DDE,
+            E_ABORT,
+            E_NOINTERFACE,
+            SAFE_RECYCLE_OPERATION_FLAGS,
+            S_OK,
+            _GUID,
+            _com_method,
+            _com_release,
+        )
+
+        # 1. Genuine COM IFileOperation PreDeleteItem abort via rejecting validator
+        victim = Path(self.base) / "com_abort_victim.tmp"
+        sib = Path(self.base) / "com_abort_sibling.tmp"
+        victim.write_bytes(b"DO_NOT_DELETE_ME")
+        sib.write_bytes(b"SIBLING_UNTOUCHED")
+        pre_ident = query_file_identity(str(victim))
+
+        backend = WindowsIFileOperationBackend()
+        res_abort = backend.recycle(
+            str(victim),
+            expected_bytes=16,
+            pre_delete_validator=lambda _p: "C21_NATIVE_ABORT: validator rejected inside PreDeleteItem",
+        )
+        self.assertEqual(res_abort.status, ExecutionStatus.SKIPPED)
+        self.assertEqual(res_abort.reason_code, "PRE_DELETE_GUARD_ABORTED")
+        self.assertTrue(res_abort.operation_attempted)
+        self.assertFalse(res_abort.effect_verified)
+        self.assertEqual(res_abort.evidence.get("hr_perform"), "0x80004004")
+        self.assertEqual(res_abort.evidence.get("pre_delete_seen"), False)
+        self.assertTrue(res_abort.evidence.get("source_intact"))
+        self.assertEqual(query_file_identity(str(victim)).file_id, pre_ident.file_id)
+        self.assertEqual(victim.read_bytes(), b"DO_NOT_DELETE_ME")
+        self.assertEqual(sib.read_bytes(), b"SIBLING_UNTOUCHED")
+
+        # 2. Genuine COM IFileOperation StartOperations E_ABORT cancellation path fed into _classify_outcome
+        cancel_target = Path(self.base) / "com_cancel_victim.tmp"
+        cancel_target.write_bytes(b"CANCEL_ME_SAFELY")
+        c_ident = query_file_identity(str(cancel_target))
+
+        ole32 = ctypes.WinDLL("ole32")
+        shell32 = ctypes.WinDLL("shell32")
+        hr_init = int(ole32.CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))
+        self.assertGreaterEqual(hr_init, 0)
+        try:
+            QI_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))
+            ADDREF_FN = ctypes.WINFUNCTYPE(wt.ULONG, ctypes.c_void_p)
+            RELEASE_FN = ctypes.WINFUNCTYPE(wt.ULONG, ctypes.c_void_p)
+            START_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p)
+            FINISH_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_int32)
+            PRE_RENAME_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p, wt.LPCWSTR)
+            POST_RENAME_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p, wt.LPCWSTR, ctypes.c_int32, ctypes.c_void_p)
+            PRE_MOVE_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p, ctypes.c_void_p, wt.LPCWSTR)
+            POST_MOVE_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p, ctypes.c_void_p, wt.LPCWSTR, ctypes.c_int32, ctypes.c_void_p)
+            PRE_DELETE_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p)
+            POST_DELETE_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p, ctypes.c_int32, ctypes.c_void_p)
+            PRE_NEW_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p, wt.LPCWSTR)
+            POST_NEW_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int32, ctypes.c_void_p)
+            UPDATE_PROGRESS_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, wt.UINT, wt.UINT)
+            VOID_HR_FN = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p)
+
+            class _CancelVTable(ctypes.Structure):
+                _fields_ = [
+                    ("QueryInterface", QI_FN), ("AddRef", ADDREF_FN), ("Release", RELEASE_FN),
+                    ("StartOperations", START_FN), ("FinishOperations", FINISH_FN),
+                    ("PreRenameItem", PRE_RENAME_FN), ("PostRenameItem", POST_RENAME_FN),
+                    ("PreMoveItem", PRE_MOVE_FN), ("PostMoveItem", POST_MOVE_FN),
+                    ("PreCopyItem", PRE_MOVE_FN), ("PostCopyItem", POST_MOVE_FN),
+                    ("PreDeleteItem", PRE_DELETE_FN), ("PostDeleteItem", POST_DELETE_FN),
+                    ("PreNewItem", PRE_NEW_FN), ("PostNewItem", POST_NEW_FN),
+                    ("UpdateProgress", UPDATE_PROGRESS_FN), ("ResetTimer", VOID_HR_FN),
+                    ("PauseTimer", VOID_HR_FN), ("ResumeTimer", VOID_HR_FN),
+                ]
+
+            class _CancelSink(ctypes.Structure):
+                _fields_ = [("lpVtbl", ctypes.POINTER(_CancelVTable))]
+
+            iid_u = _GUID.from_str("{00000000-0000-0000-c000-000000000046}").to_str()
+            iid_s = _GUID.from_str("{04b0f1a7-9490-44bc-96e1-4296a31252e2}").to_str()
+
+            def _qi(this, riid, ppv):
+                g = riid.contents.to_str()
+                if g in (iid_u, iid_s):
+                    ctypes.cast(ppv, ctypes.POINTER(ctypes.c_void_p))[0] = this
+                    return S_OK
+                ctypes.cast(ppv, ctypes.POINTER(ctypes.c_void_p))[0] = None
+                return E_NOINTERFACE
+
+            vt = _CancelVTable(
+                QueryInterface=QI_FN(_qi), AddRef=ADDREF_FN(lambda _t: 2), Release=RELEASE_FN(lambda _t: 1),
+                StartOperations=START_FN(lambda _t: E_ABORT), FinishOperations=FINISH_FN(lambda _t, _hr: S_OK),
+                PreRenameItem=PRE_RENAME_FN(lambda *a: S_OK), PostRenameItem=POST_RENAME_FN(lambda *a: S_OK),
+                PreMoveItem=PRE_MOVE_FN(lambda *a: S_OK), PostMoveItem=POST_MOVE_FN(lambda *a: S_OK),
+                PreCopyItem=PRE_MOVE_FN(lambda *a: S_OK), PostCopyItem=POST_MOVE_FN(lambda *a: S_OK),
+                PreDeleteItem=PRE_DELETE_FN(lambda *a: S_OK), PostDeleteItem=POST_DELETE_FN(lambda *a: S_OK),
+                PreNewItem=PRE_NEW_FN(lambda *a: S_OK), PostNewItem=POST_NEW_FN(lambda *a: S_OK),
+                UpdateProgress=UPDATE_PROGRESS_FN(lambda *a: S_OK), ResetTimer=VOID_HR_FN(lambda *a: S_OK),
+                PauseTimer=VOID_HR_FN(lambda *a: S_OK), ResumeTimer=VOID_HR_FN(lambda *a: S_OK),
+            )
+            sink_obj = _CancelSink(ctypes.pointer(vt))
+            p_fop, p_item, cookie = ctypes.c_void_p(), ctypes.c_void_p(), wt.DWORD(0)
+            CLSID_F = _GUID.from_str("{3ad05575-8857-4850-9277-11b85bdb8e09}")
+            IID_F = _GUID.from_str("{947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8}")
+            IID_I = _GUID.from_str("{43826d1e-e718-42ee-bc55-a1e261c37bfe}")
+            try:
+                self.assertGreaterEqual(int(ole32.CoCreateInstance(ctypes.byref(CLSID_F), None, CLSCTX_ALL, ctypes.byref(IID_F), ctypes.byref(p_fop))), 0)
+                self.assertGreaterEqual(int(shell32.SHCreateItemFromParsingName(str(cancel_target), None, ctypes.byref(IID_I), ctypes.byref(p_item))), 0)
+                self.assertGreaterEqual(int(_com_method(p_fop, 3, ctypes.c_int32, ctypes.c_void_p, ctypes.POINTER(wt.DWORD))(p_fop, ctypes.byref(sink_obj), ctypes.byref(cookie))), 0)
+                _com_method(p_fop, 5, ctypes.c_int32, wt.DWORD)(p_fop, SAFE_RECYCLE_OPERATION_FLAGS)
+                _com_method(p_fop, 18, ctypes.c_int32, ctypes.c_void_p, ctypes.c_void_p)(p_fop, p_item, None)
+                hr_perf = ctypes.c_int32(_com_method(p_fop, 21, ctypes.c_int32)(p_fop)).value
+                aborted = wt.BOOL(0)
+                hr_q = ctypes.c_int32(_com_method(p_fop, 22, ctypes.c_int32, ctypes.POINTER(wt.BOOL))(p_fop, ctypes.byref(aborted))).value
+                _com_method(p_fop, 4, ctypes.c_int32, wt.DWORD)(p_fop, cookie.value)
+            finally:
+                _com_release(p_item)
+                _com_release(p_fop)
+
+            cancel_res = WindowsIFileOperationBackend._classify_outcome(
+                canon=str(cancel_target),
+                expected_bytes=16,
+                source_vol_serial=c_ident.volume_serial,
+                hr_perf=hr_perf,
+                aborted_state_known=(hr_q >= 0),
+                any_operations_aborted=bool(aborted.value),
+                state={
+                    "pre_delete_seen": False,
+                    "post_delete_seen": False,
+                    "hr_delete": None,
+                    "dest_path": None,
+                    "policy_guard_aborted": False,
+                    "unexpected_callbacks": [],
+                    "callback_exceptions": [],
+                },
+                source_file_id=c_ident.file_id,
+                src_ident=c_ident,
+            )
+            self.assertEqual(cancel_res.status, ExecutionStatus.CANCELLED)
+            self.assertEqual(cancel_res.reason_code, "SHELL_OPERATION_CANCELLED")
+            self.assertEqual(cancel_target.read_bytes(), b"CANCEL_ME_SAFELY")
+            self.assertEqual(sib.read_bytes(), b"SIBLING_UNTOUCHED")
+        finally:
+            ole32.CoUninitialize()
 
 
 if __name__ == "__main__":

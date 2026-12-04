@@ -1,0 +1,87 @@
+{
+  "schema_version": "1.0",
+  "rule_id": "ai_agent.antigravity.v1",
+  "ecosystem": "Google Antigravity",
+  "capability_id": "ai_agent.antigravity",
+  "domain": "ai_ml",
+  "owner_app": "antigravity",
+  "mode": "investigation_only",
+  "budget": {
+    "max_depth": 4,
+    "max_entries": 10000,
+    "max_candidates": 40,
+    "timeout_sec": 5.0
+  },
+  "targets": [
+    {
+      "name": "antigravity_brain",
+      "base_token": "USER_HOME",
+      "pattern": ".gemini\\antigravity\\brain",
+      "artifact_type": "antigravity_brain",
+      "category": "database",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Antigravity conversation artifacts and session scratch state (investigation-only)"
+    },
+    {
+      "name": "antigravity_recordings",
+      "base_token": "USER_HOME",
+      "pattern": ".gemini\\antigravity\\recordings",
+      "artifact_type": "antigravity_recordings",
+      "category": "user_media",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Antigravity browser recordings (investigation-only)"
+    },
+    {
+      "name": "antigravity_config_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".gemini\\config",
+      "artifact_type": "antigravity_config",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Antigravity plugins, skills, and rules configuration (strictly protected)"
+    },
+    {
+      "name": "antigravity_mcp_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".gemini\\antigravity\\mcp",
+      "artifact_type": "antigravity_mcp",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Antigravity MCP server schemas and credentials (strictly protected)"
+    },
+    {
+      "name": "antigravity_implicit_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".gemini\\antigravity\\implicit",
+      "artifact_type": "antigravity_implicit",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Antigravity implicit workspace state (strictly protected)"
+    }
+  ]
+}

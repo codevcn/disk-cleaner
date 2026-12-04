@@ -75,6 +75,8 @@ class ReleaseInfo:
     published_at: str
     release_name: str
     assets: Dict[str, ReleaseAsset] = field(default_factory=dict)
+    prerelease: bool = False
+    draft: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -83,6 +85,8 @@ class ReleaseInfo:
             "release_url": self.release_url,
             "published_at": self.published_at,
             "release_name": self.release_name,
+            "prerelease": self.prerelease,
+            "draft": self.draft,
             "assets": {k: v.to_dict() for k, v in self.assets.items()},
         }
 

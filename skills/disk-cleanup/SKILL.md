@@ -1,146 +1,78 @@
 ---
 name: disk-cleanup
-description: "AI-native disk investigation and safe storage cleanup for Windows 11. General-purpose Windows AI Storage Investigator across System, Browser, Office, Creator, Streaming, Gaming, Developer, and AI/ML storage domains. Explores hierarchies, explains semantics, and generates auditable cleanup plans with mandatory human approval."
+version: "2.6.0"
+description: "AI-native disk investigation and safe storage cleanup for Windows 11. Explores storage hierarchies across System, Browser, Office, Creator, Streaming, Gaming, Developer, and AI/ML domains, enforces strict investigation-only boundaries for build caches and AI agent state, and executes CleanupPlan v3 only after human-in-the-loop native GUI authorization."
 compatibility:
-  - Windows 11
-  - Google Antigravity Agent
+  - Windows 11 (NTFS fixed volumes)
+  - Google Antigravity
+  - OpenAI Codex CLI
+  - Claude Code
 requires:
-  - Python 3.12+
-  - dust CLI (optional but recommended for high-speed scanning)
+  - Standalone EXE (`disk_investigator.exe`) OR Python 3.12+ (only when running from source)
+  - dust CLI (optional acceleration backend)
 keywords:
   - disk-cleanup
   - storage-analyzer
   - windows-cleanup
   - disk-investigation
-  - multi-domain
-  - creator-cache
   - browser-cache
-  - ai-models
-  - node_modules
-  - docker
+  - developer-cache
+  - trust-and-safety
 ---
 
-# Windows AI Storage Investigator Skill (Windows 11)
+# Disk Investigator Skill (v2.6.0 — Trust & Safety Foundation)
 
-## 1. Overview & Core Philosophy
+## 1. Core Invariants
 
-This skill turns Antigravity into a **General-Purpose Windows AI Storage Investigator & Safe Storage Optimizer** on Windows 11. It operates across 8 major application ecosystems with rigorous false-positive safety hardening.
-
-### Core Invariants:
-1. **READ-ONLY BY DEFAULT**: In the investigation phase, NEVER delete, move, or modify any files or directories.
-2. **Investigation First, Clean Second**:
-   $$\text{Capabilities} \rightarrow \text{Investigation} \rightarrow \text{Semantic Explanation} \rightarrow \text{Cleanup Plan v2} \rightarrow \text{Human Approval Gate} \rightarrow \text{Typed Execution} \rightarrow \text{Verification}$$
-3. **No Raw Destructive Commands**: Never generate or execute arbitrary `Remove-Item -Recurse -Force` or `rmdir /s /q` commands.
-4. **Human Approval Gate**: Never delete files without showing an itemized preview and receiving explicit confirmation from the user (`item_ids` required).
-5. **Safe Recycle Bin & Process Protection**:
-   - Cache file cleanup uses Windows Recycle Bin (`SHFileOperationW`) or certified typed CLI handlers (`npm cache clean`, `pip cache purge`, `docker builder prune`).
-   - Running user applications (Chrome, Edge, OBS, Premiere, Teams) are **never terminated**; active app caches are skipped safely.
-6. **Strict Semantic Protection**:
-   - **Original Video/Footage & Projects**: `.mp4`, `.mov`, `.prproj`, `.aep`, `.resolve` are **permanently BLOCKED** from deletion.
-   - **Email Archives**: Outlook `.pst` files are strictly **BLOCKED**; `.ost` files are **REVIEW_ONLY** (never auto-cleaned).
-   - **Browser Profiles**: History, Login Data, Cookies, Bookmarks are strictly **BLOCKED**.
-   - **Virtual Disks**: Docker `ext4.vhdx` and VM disks are strictly **BLOCKED** from raw deletion.
-   - **Medical Records**: DICOM imaging data (`.dcm`, `.dicom`) is strictly **BLOCKED**.
-   - **AI Models & Games**: Ollama blobs, HuggingFace hub caches, and Steam installed games require **explicit human review** (never silently wiped).
-7. **Update Advisory Invariant (Non-Blocking Guarantees)**:
-   - Update notifications in `stderr` are **strictly advisory and non-blocking**.
-   - **Never interrupt, pause, or abort an active investigation or cleanup workflow** solely because an update is available. Always complete the user's storage optimization task first.
-   - **Never run `disk_investigator update --yes` automatically** without explicit user request.
-   - Execute an update only when the user explicitly instructs you to update the tool (e.g. *"hãy update tool lên bản mới nhất"*).
-   - When updating, report the handoff state accurately; do not claim the update completed until verified via `disk_investigator update --status` or `disk_investigator --version`.
+1. **READ-ONLY INVESTIGATION FIRST**: During discovery (`discover-capabilities`, `investigate`, `overview`, `scan`, `drilldown`), NEVER delete, move, or modify files.
+2. **NO ARBITRARY SHELL DELETION**: Never generate or execute raw `Remove-Item`, `del`, `rmdir /s /q`, or ad-hoc cleanup scripts. All storage actions flow strictly through:
+   $$\text{Discovery} \rightarrow \text{Investigation} \rightarrow \text{CleanupPlan v3} \rightarrow \text{Dry Run} \rightarrow \text{Native Human GUI Approval} \rightarrow \text{Typed Verification}$$
+3. **MANDATORY NATIVE HUMAN GUI GATE (FAIL-CLOSED)**:
+   - Interactive approval for `execute-plan --apply` is enforced ONLY by the built-in native Tkinter dialog (`Disk Investigator - Cleanup Authorization`).
+   - There are NO `--yes`, `--force`, or `--skip-approval` flags, and stdin prompting (`YES`) cannot authorize `--apply`.
+   - **AGENT PROHIBITION**: AI Agents must **NEVER** attempt to click, drive, dismiss, spoof, or automate the native GUI approval dialog via desktop UI automation or subprocess input. Present the `--dry-run` preview clearly in chat and ask the user to click Confirm directly inside the native dialog when it opens.
+4. **STANDALONE EXE vs SOURCE EXECUTION**:
+   - Prefer `disk_investigator` / `disk_investigator.exe` when installed on `PATH` (requires **zero Python runtime**).
+   - Use `python -m disk_investigator ...` ONLY when operating directly inside the Python 3.12+ source repository.
+5. **HONESTY & EXECUTION ACCOUNTING (`0..5` EXIT CODE CONTRACT)**:
+   - Every `execute-plan` outcome and error emits valid, machine-readable JSON on `stdout`. **A non-zero exit code still contains usable JSON** (`0`: `dry_run`/`success`, `1`: `failed` including malformed/missing/expired/tampered plans, `2`: `cancelled` [disambiguate from `argparse` exit 2 via JSON `"status": "cancelled"`], `3`: `partial` including mixed-validity dry-runs, `4`: `uncertain`, `5`: `skipped`).
+   - Report exact execution statuses returned by the tool (`SUCCESS`, `PARTIAL`, `CANCELLED`, `SKIPPED`, `FAILED`, `UNCERTAIN`) and reason codes (including `RECYCLE_BACKEND_PENDING_NATIVE_VERIFICATION` in `v2.6.0 Restricted Preview`, `DOCKER_PRUNE_SCOPE_UNVERIFIED`, and `CLI_PURGE_SCOPE_UNVERIFIED`).
+   - If `execute-plan --apply` reports `UNCERTAIN`, the batch halts immediately. Never fabricate reclaimed byte counts or claim success without `effect_verified: true`.
+6. **STRICT INVESTIGATION-ONLY BOUNDARIES (D07)**:
+   - Nine developer/AI-agent ecosystems are strictly `INVESTIGATION_ONLY` (`developer.gradle`, `developer.maven`, `developer.nuget`, `developer.go`, `developer.android_sdk`, `developer.android_avd`, `ai_agent.claude_code`, `ai_agent.codex`, `ai_agent.antigravity`). Report their footprint for user awareness; NEVER attempt to place them into a `CleanupPlan`.
+7. **NON-BLOCKING UPDATE ADVISORY**:
+   - Update banners on `stderr` are advisory only. Complete the user's storage task first; run `disk_investigator update --yes` only on explicit user instruction.
 
 ---
 
-## 2. Multi-Domain Storage Coverage
+## 2. Ecosystem & Policy Matrix
 
-| Domain | Cleanable Ephemeral Caches (TYPED_CLEANUP / RECYCLE) | Strictly Protected User Data (BLOCK / REVIEW_ONLY) |
+| Scope | Cleanable Caches (`RECYCLE_KNOWN_CACHE` / `TYPED_CLEANUP`) | Protected / Investigation-Only (`BLOCK` / `REVIEW_ONLY`) |
 |---|---|---|
-| **System** | `%TEMP%` (>24h stale), `%LOCALAPPDATA%\Temp` | `%WINDIR%\System32`, System crash dumps (REVIEW_ONLY) |
-| **Browser** | Chrome & Edge `Cache`, `Code Cache`, `GPUCache` | `History`, `Login Data`, `Cookies`, `Bookmarks`, `Sessions` |
-| **Office** | Office File Cache, Teams `Cache` / `blob_storage` | Outlook `.pst` (BLOCK), `.ost` offline mailbox (REVIEW_ONLY) |
-| **Creator** | Premiere Media Cache, After Effects Disk Cache, CapCut cache, DaVinci `CacheClip` | Original video footage, `.prproj`, `.aep`, `.resolve` project DBs |
-| **Streaming** | OBS Studio `logs`, `crashes` | OBS stream recordings (`.mkv`, `.mp4`, `.flv`) |
-| **Gaming** | Steam Vulkan/DX `shadercache`, unfinished downloads | Steam installed games (`steamapps\common\*`), saves, mods |
-| **Developer** | `node_modules` (with lockfile), `.venv`, cargo `target`, `.next`, `__pycache__` | Source code, uncommitted git trees, Docker `ext4.vhdx` |
-| **AI / ML** | (None silently deleted) | Ollama model weights, HuggingFace model cache (REVIEW_ONLY) |
-| **Healthcare** | (None) | DICOM medical scans (`.dcm`, `.dicom`, DICM header) (BLOCK) |
+| **Browsers** | Chrome, Edge, **Firefox**, **Brave**, **CocCoc** (`Cache`, `cache2`, `Code Cache`, `GPUCache`, `DawnCache`, `startupCache`, `shader-cache`, `jumpListCache`) | `History`, `Login Data`, `Cookies`, `Bookmarks`, `places.sqlite`, `logins.json`, `key4.db`, `cookies.sqlite`, `Extensions` (`BLOCK`) |
+| **Developer IDEs** | **JetBrains** (`%LOCALAPPDATA%\JetBrains\*\caches`, `index`, `tmp`, `log`) + project `node_modules`/`.venv` (`RECYCLE_PATH`, disabled in public `v2.6.0` preview) | `%APPDATA%\JetBrains\*`, `LocalHistory`, `plugins`, `options` (`BLOCK`); global `npm`/`pip`/`docker_builder` (`REVIEW_ONLY`); **Gradle**, **Maven**, **NuGet**, **Go**, **Android SDK**, **Android AVD** (`INVESTIGATION_ONLY`) |
+| **AI Coding Agents** | *(None auto-cleaned)* | **Claude Code** (`~/.claude`), **Codex** (`~/.codex`), **Antigravity** (`~/.gemini`), Ollama models, HuggingFace caches (`BLOCK` / `REVIEW_ONLY`) |
+| **Office / Creator / Gaming / Streaming** | Office/Teams cache, Adobe/DaVinci/CapCut media render cache, Steam shaders, OBS logs | Outlook `.pst` (`BLOCK`), `.ost` (`REVIEW_ONLY`), source media/projects, Steam game installs, Docker `.vhdx`, DICOM medical files |
 
 ---
 
-## 3. CLI Command Reference
+## 3. Essential Commands
 
-Execute directly via Python or standalone binary:
+Check [cli-contract.md](references/cli-contract.md), [safety-policy.md](references/safety-policy.md), [workflow.md](references/workflow.md), and [troubleshooting.md](references/troubleshooting.md) for full details.
 
-```bash
-# Using Python module:
-python -m disk_investigator <command>
+```powershell
+# 1. Inspect installed capabilities (zero disk mutation)
+disk_investigator discover-capabilities
 
-# Or using global executable:
-disk_investigator <command>
+# 2. Full storage investigation (applies 13 declarative rules + legacy detectors)
+disk_investigator investigate
+
+# 3. Generate DPAPI-HMAC signed CleanupPlan v3 (reusable within 30 min TTL)
+disk_investigator cleanup-plan
+
+# 4. Mandatory Dry-Run preview before applying (omitting --apply runs dry-run)
+disk_investigator execute-plan <plan_id> --items 1,2,3
+
+# 5. Execute with Native Tkinter Human Approval Dialog (human clicks Confirm)
+disk_investigator execute-plan <plan_id> --items 1,2,3 --apply
 ```
-
-### 1. Capability Discovery
-```bash
-python -m disk_investigator discover-capabilities
-```
-Detects installed software ecosystems (browsers, IDEs, creative suites, streaming tools, game launchers, AI runtimes) non-invasively via Registry, FileSystem, and Executable probes.
-
-### 2. Full Multi-Domain Storage Investigation
-```bash
-python -m disk_investigator investigate [path]
-```
-Runs capability discovery, applicable modular detectors, and artifact correlation. Reports detected storage by domain, action, and category with fail-closed safety indicators.
-
-### 3. Drive Overview & Fast Scan
-```bash
-python -m disk_investigator overview [drive]
-python -m disk_investigator scan <path> --depth <N>
-python -m disk_investigator drilldown <path>
-```
-High-speed exploration of drive capacity, filesystem trees, and top consumers using Dust backend or native Windows scanner.
-
-### 4. Specialized Legacy Inspection
-```bash
-python -m disk_investigator detect-dev [path] [--include-global]
-python -m disk_investigator detect-docker
-python -m disk_investigator detect-large <path> --min-size-mb 100
-```
-
-### 5. Generate Auditable Cleanup Plan v2
-```bash
-python -m disk_investigator cleanup-plan [path] [--include-global]
-```
-Generates a structured `CleanupPlan` (Schema v2) with cryptographic HMAC-SHA256 signature, eliminating overlapping items and excluding blocked user data.
-
-### 6. Safe Plan Execution
-```bash
-# Dry run preview (default):
-python -m disk_investigator execute-plan <plan_id> --items 1,2,5
-
-# Apply approved cleanup items:
-python -m disk_investigator execute-plan <plan_id> --items 1,2,5 --apply
-```
-
-### 7. Self-Update (In-App Staged Upgrade)
-```bash
-# Check update status:
-python -m disk_investigator check-update
-
-# Run in-app self-update unattended (when user explicitly requests):
-python -m disk_investigator update --yes
-
-# Inspect update receipt:
-python -m disk_investigator update --status
-```
-
----
-
-## 4. Interaction Guide for AI Agents
-
-When assisting a user with disk cleanup or storage investigation:
-1. **Always run `discover-capabilities` or `investigate` first** to understand what software ecosystems and cache footprints exist on the machine.
-2. **Present a clear domain breakdown** (e.g. System, Creator, AI/ML, Developer, Browser) with exact byte counts.
-3. **Never attempt to clean items marked `BLOCK` or `REVIEW_ONLY`**. Explain to the user why items like model weights, games, or PST archives require manual management.
-4. **Generate a `cleanup-plan`** and present the proposed items to the user with exact paths, sizes, and risk levels.
-5. **Obtain explicit user approval** before running `execute-plan --apply`.
-6. **If an update advisory appears in stderr**, continue and complete the cleanup task first. Only inform the user of the update at the end of the conversation, and run `update --yes` only if the user explicitly asks to update.

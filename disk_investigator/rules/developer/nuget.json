@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0",
+  "rule_id": "developer.nuget.v1",
+  "ecosystem": "NuGet / .NET",
+  "capability_id": "developer.nuget",
+  "domain": "developer",
+  "owner_app": "nuget",
+  "mode": "investigation_only",
+  "budget": {
+    "max_depth": 4,
+    "max_entries": 15000,
+    "max_candidates": 40,
+    "timeout_sec": 5.0
+  },
+  "targets": [
+    {
+      "name": "nuget_packages",
+      "base_token": "USER_HOME",
+      "pattern": ".nuget\\packages",
+      "artifact_type": "nuget_packages",
+      "category": "dependency",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "MEDIUM",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "NuGet global packages store; clean via 'dotnet nuget locals global-packages --clear' (investigation-only)"
+    },
+    {
+      "name": "nuget_http_cache",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "NuGet\\v3-cache",
+      "artifact_type": "nuget_cache",
+      "category": "cache",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "LOW",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "NuGet HTTP v3 cache (investigation-only)"
+    },
+    {
+      "name": "nuget_plugins_cache",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "NuGet\\plugins-cache",
+      "artifact_type": "nuget_cache",
+      "category": "cache",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "LOW",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "NuGet credential plugin cache (investigation-only)"
+    },
+    {
+      "name": "nuget_config_protected",
+      "base_token": "ROAMING_APP_DATA",
+      "pattern": "NuGet\\NuGet.Config",
+      "artifact_type": "nuget_user_config",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "file",
+      "description": "NuGet feed sources and API key configuration (strictly protected)"
+    }
+  ]
+}

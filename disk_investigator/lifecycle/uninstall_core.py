@@ -390,24 +390,45 @@ class UninstallEngine:
                     if not silent:
                         print(f"[*] Không có thông tin đối chiếu SKILL.md. Bảo toàn tệp: {target_skill}")
 
-        # Check references/README.md
+        # Check references/README.md and tracked portable skill assets (preserving user edits)
         target_skill_ref_docs = skill_ref_dir / "README.md"
         if target_skill_ref_docs.exists() and cls.is_within_scope(target_skill_ref_docs, allowed_roots):
             safe_delete_file(target_skill_ref_docs, result, allowed_roots)
 
-        # Preserve any user backups (SKILL.md.user-backup-*)
-        if skill_dir.exists():
-            for bk in skill_dir.glob("SKILL.md.user-backup-*"):
-                result.preserved_paths.append(str(bk))
+        tracked_assets = manifest.get("installed_skill_assets", {}) if isinstance(manifest, dict) else {}
+        if isinstance(tracked_assets, dict):
+            for rel_posix, recorded_asset_hash in tracked_assets.items():
+                asset_path = skill_dir / Path(rel_posix)
+                if not asset_path.exists() or not cls.is_within_scope(asset_path, allowed_roots):
+                    continue
+                try:
+                    curr_hash = compute_sha256(asset_path)
+                except Exception:
+                    result.preserved_paths.append(str(asset_path))
+                    continue
+                if recorded_asset_hash and curr_hash == recorded_asset_hash:
+                    safe_delete_file(asset_path, result, allowed_roots)
+                else:
+                    result.preserved_paths.append(str(asset_path))
 
-        # Safely remove skill folders ONLY IF empty
+        # Preserve any user backups (*.user-backup-*)
+        if skill_dir.exists():
+            for bk in skill_dir.rglob("*.user-backup-*"):
+                if str(bk) not in result.preserved_paths:
+                    result.preserved_paths.append(str(bk))
+
+        # Safely remove skill folders ONLY IF empty (bottom-up)
         try:
-            if skill_ref_dir.exists() and not any(skill_ref_dir.iterdir()):
-                skill_ref_dir.rmdir()
-                result.removed_paths.append(str(skill_ref_dir))
-            if skill_dir.exists() and not any(skill_dir.iterdir()):
-                skill_dir.rmdir()
-                result.removed_paths.append(str(skill_dir))
+            for sub in (
+                skill_dir / "adapters" / "claude-code",
+                skill_dir / "adapters",
+                skill_dir / "agents",
+                skill_ref_dir,
+                skill_dir,
+            ):
+                if sub.exists() and sub.is_dir() and not any(sub.iterdir()):
+                    sub.rmdir()
+                    result.removed_paths.append(str(sub))
         except Exception:
             pass
 

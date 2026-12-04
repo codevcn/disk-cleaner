@@ -132,6 +132,52 @@ class TestVersionChecker(unittest.TestCase):
                 self.assertEqual(res["latest_version"], "2.1.0")
                 self.assertTrue(res["update_available"])
 
+    def test_prerelease_and_draft_releases_are_ignored_and_blocked(self):
+        """ACR-01 §1.3: Stable users never auto-receive pre-release or draft builds."""
+        from disk_investigator.updates import UpdateCacheManager, UpdateEngine, UpdateState
+        from disk_investigator.updates.models import ReleaseAsset, ReleaseInfo
+
+        for flags in ({"prerelease": True, "draft": False}, {"prerelease": False, "draft": True}):
+            payload = json.dumps({
+                "tag_name": "v2.6.0",
+                "name": "v2.6.0 Pre-release",
+                "prerelease": flags["prerelease"],
+                "draft": flags["draft"],
+                "html_url": "https://github.com/codevcn/disk-cleaner/releases/tag/v2.6.0",
+                "published_at": "2026-12-04T00:00:00Z",
+                "assets": [],
+            }).encode("utf-8")
+            with tempfile.TemporaryDirectory() as td, patch("urllib.request.urlopen") as mock_urlopen, \
+                 patch("disk_investigator.version_checker._get_cache_path", return_value=Path(td) / "update_status.json"):
+                mock_resp = MagicMock()
+                mock_resp.status = 200
+                mock_resp.read.return_value = payload
+                mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+                res = check_for_updates(current_version="2.5.1", repo="codevcn/disk-cleaner", force=True)
+                self.assertFalse(res["update_available"])
+                self.assertTrue(res.get("prerelease_ignored"))
+                self.assertEqual(res["latest_version"], "2.5.1")
+
+            with tempfile.TemporaryDirectory() as td2:
+                engine = UpdateEngine(UpdateCacheManager(base_dir=Path(td2), repo="codevcn/disk-cleaner"))
+                mock_client = MagicMock()
+                mock_client.get_latest_release.return_value = ReleaseInfo(
+                    tag="v2.6.0",
+                    version="2.6.0",
+                    release_url="https://github.com/codevcn/disk-cleaner/releases/tag/v2.6.0",
+                    published_at="2026-12-04T00:00:00Z",
+                    release_name="v2.6.0 Preview",
+                    prerelease=flags["prerelease"],
+                    draft=flags["draft"],
+                    assets={"disk-investigator-setup.exe": ReleaseAsset("disk-investigator-setup.exe", "http://x/setup.exe", 10)},
+                )
+                upd_res = engine.execute_update(current_version="2.5.1", yes=True, release_client=mock_client)
+                self.assertEqual(upd_res.state, UpdateState.BLOCKED)
+                self.assertEqual(upd_res.error, "PRE_RELEASE_CHANNEL_BLOCKED")
+                mock_client.download_text.assert_not_called()
+                mock_client.download_file.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

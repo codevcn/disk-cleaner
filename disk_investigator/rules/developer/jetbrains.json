@@ -1,0 +1,110 @@
+{
+  "schema_version": "1.0",
+  "rule_id": "developer.jetbrains.v1",
+  "ecosystem": "JetBrains IDEs",
+  "capability_id": "developer.jetbrains",
+  "domain": "developer",
+  "owner_app": "jetbrains",
+  "mode": "cleanup_candidate",
+  "process_guard": [
+    "idea64.exe",
+    "pycharm64.exe",
+    "webstorm64.exe",
+    "clion64.exe",
+    "goland64.exe",
+    "rider64.exe",
+    "studio64.exe"
+  ],
+  "budget": {
+    "max_depth": 4,
+    "max_entries": 15000,
+    "max_candidates": 80,
+    "timeout_sec": 5.0
+  },
+  "targets": [
+    {
+      "name": "jetbrains_caches",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "JetBrains\\*\\caches",
+      "artifact_type": "jetbrains_cache",
+      "category": "cache",
+      "recommended_action": "RECYCLE_KNOWN_CACHE",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "LOW",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "JetBrains IDE VFS caches (regenerable on next IDE startup)"
+    },
+    {
+      "name": "jetbrains_index",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "JetBrains\\*\\index",
+      "artifact_type": "jetbrains_cache",
+      "category": "cache",
+      "recommended_action": "RECYCLE_KNOWN_CACHE",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "LOW",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "JetBrains IDE symbol/file indexes (regenerable on next IDE startup)"
+    },
+    {
+      "name": "jetbrains_tmp",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "JetBrains\\*\\tmp",
+      "artifact_type": "jetbrains_cache",
+      "category": "temporary",
+      "recommended_action": "RECYCLE_KNOWN_CACHE",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "LOW",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "JetBrains IDE temporary scratch/download files"
+    },
+    {
+      "name": "jetbrains_log",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "JetBrains\\*\\log",
+      "artifact_type": "jetbrains_cache",
+      "category": "log",
+      "recommended_action": "RECYCLE_KNOWN_CACHE",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "LOW",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "JetBrains IDE diagnostic log archives"
+    },
+    {
+      "name": "jetbrains_local_history_protected",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "JetBrains\\*\\LocalHistory",
+      "artifact_type": "jetbrains_user_data",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "JetBrains Local History diff journal (strictly protected)"
+    },
+    {
+      "name": "jetbrains_roaming_config_protected",
+      "base_token": "ROAMING_APP_DATA",
+      "pattern": "JetBrains\\*",
+      "artifact_type": "jetbrains_user_data",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "JetBrains IDE user settings, keymaps, plugins, and credentials (strictly protected)"
+    }
+  ]
+}

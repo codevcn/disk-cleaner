@@ -330,6 +330,8 @@ class StorageArtifact:
     recommended_action: RecommendedAction = RecommendedAction.REVIEW_ONLY
     confidence: Confidence = Confidence.MEDIUM
     evidence: List[Evidence] = field(default_factory=list)
+    measurement_complete: bool = True
+    measurement_warnings: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -369,6 +371,8 @@ class StorageArtifact:
                 if isinstance(self.confidence, Confidence)
                 else self.confidence
             ),
+            "measurement_complete": bool(self.measurement_complete),
+            "measurement_warnings": list(self.measurement_warnings),
             "evidence": [e.to_dict() if isinstance(e, Evidence) else e for e in self.evidence],
         }
 
@@ -402,6 +406,8 @@ class StorageArtifact:
             recommended_action=RecommendedAction(data.get("recommended_action", RecommendedAction.REVIEW_ONLY)),
             confidence=Confidence(data.get("confidence", Confidence.MEDIUM)),
             evidence=evidence_list,
+            measurement_complete=bool(data.get("measurement_complete", True)),
+            measurement_warnings=list(data.get("measurement_warnings", []) or []),
         )
 
 
@@ -458,4 +464,50 @@ class DetectionContext:
     capabilities: Dict[str, Capability] = field(default_factory=dict)
     current_time: float = field(default_factory=lambda: datetime.datetime.now().timestamp())
     env: Dict[str, str] = field(default_factory=dict)
+
+
+class ExecutionStatus(str, Enum):
+    SUCCESS = "SUCCESS"
+    SKIPPED = "SKIPPED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+    PARTIAL = "PARTIAL"
+    UNCERTAIN = "UNCERTAIN"
+    DRY_RUN = "DRY_RUN"
+
+
+@dataclass(frozen=True)
+class ActionResult:
+    """Strongly typed result returned by cleanup backends and action handlers."""
+
+    status: ExecutionStatus
+    reason_code: str
+    message: str
+    operation_attempted: bool = False
+    effect_verified: bool = False
+    recycle_bin: bool = False
+    recycled_bytes: int = 0
+    immediate_reclaimed_bytes: int = 0
+    estimated_bytes: int = 0
+    native_error_code: Optional[int] = None
+    recycled_destination_path: Optional[str] = None
+    recycled_destination_file_id: Optional[str] = None
+    evidence: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "status": self.status.value,
+            "reason_code": self.reason_code,
+            "message": self.message,
+            "operation_attempted": self.operation_attempted,
+            "effect_verified": self.effect_verified,
+            "recycle_bin": self.recycle_bin,
+            "recycled_bytes": self.recycled_bytes,
+            "bytes_reclaimed": self.immediate_reclaimed_bytes,
+            "estimated_bytes": self.estimated_bytes,
+            "native_error_code": self.native_error_code,
+            "recycled_destination_path": self.recycled_destination_path,
+            "recycled_destination_file_id": self.recycled_destination_file_id,
+            "evidence": self.evidence,
+        }
 

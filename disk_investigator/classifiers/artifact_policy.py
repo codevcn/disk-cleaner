@@ -24,6 +24,11 @@ from ..path_policy import (
     is_cloud_sync_path,
     is_protected_system_path,
 )
+from ..policy_constants import (
+    JETBRAINS_PROTECTED_NAMES,
+    PROTECTED_BROWSER_NAMES as CORE_PROTECTED_BROWSER_NAMES,
+    is_investigation_only_target,
+)
 
 
 class ArtifactPolicyEngine:
@@ -55,24 +60,7 @@ class ArtifactPolicyEngine:
         ".iso",        # Disk image
     }
 
-    PROTECTED_BROWSER_NAMES = {
-        "history",
-        "history-journal",
-        "login data",
-        "login data-journal",
-        "cookies",
-        "cookies-journal",
-        "web data",
-        "web data-journal",
-        "bookmarks",
-        "preferences",
-        "secure preferences",
-        "sessions",
-        "current session",
-        "last session",
-        "current tabs",
-        "last tabs",
-    }
+    PROTECTED_BROWSER_NAMES = set(CORE_PROTECTED_BROWSER_NAMES)
 
     MEDIA_EXTENSIONS = {
         ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".flv", ".ts",
@@ -169,11 +157,88 @@ class ArtifactPolicyEngine:
                     )
                 )
 
-        # Rule 2.4: Browser profile data & passwords
-        if base_name in cls.PROTECTED_BROWSER_NAMES or "user_data" in artifact.artifact_type:
+        # Rule 2.4: Browser profile data & passwords (Chromium, Firefox, Brave, CocCoc)
+        canon_parts_lower = [part.lower() for part in canon.replace("/", "\\").split("\\") if part]
+        is_browser_profile_root = (
+            base_name in ("user data", "profiles")
+            or ((artifact.capability_id or "").startswith("browser.") and base_name == "default")
+        )
+        if (
+            base_name in cls.PROTECTED_BROWSER_NAMES
+            or is_browser_profile_root
+            or "user_data" in artifact.artifact_type
+            or any(part in cls.PROTECTED_BROWSER_NAMES for part in canon_parts_lower)
+        ):
             return cls._escalate_to_block(
                 artifact,
                 f"Protected browser user profile database/settings: {base_name}",
+            )
+
+        # Rule 2.4b: JetBrains protected config, plugins, LocalHistory, and projects
+        if (
+            (artifact.capability_id == "developer.jetbrains" or "\\jetbrains\\" in canon or "\\jetbrains\\" in canon + "\\")
+            and (
+                base_name in JETBRAINS_PROTECTED_NAMES
+                or "\\roaming\\jetbrains\\" in canon
+                or any(f"\\{n}" in canon for n in JETBRAINS_PROTECTED_NAMES if n != ".idea")
+            )
+        ):
+            return cls._escalate_to_block(
+                artifact,
+                f"Protected JetBrains IDE settings, plugins, projects, or LocalHistory: {base_name}",
+            )
+
+        # Rule 2.4c: Incomplete detection / size measurement -> REVIEW_ONLY (cannot generate destructive plan)
+        if not getattr(artifact, "measurement_complete", True) and artifact.recommended_action in (
+            RecommendedAction.TYPED_CLEANUP,
+            RecommendedAction.RECYCLE_KNOWN_CACHE,
+        ):
+            artifact.recommended_action = RecommendedAction.REVIEW_ONLY
+            artifact.evidence.append(
+                Evidence(
+                    kind="policy_guardrail",
+                    source="ArtifactPolicyEngine",
+                    value=canon,
+                    message="Detection or size measurement incomplete; downgraded to REVIEW_ONLY.",
+                )
+            )
+
+        # Rule 2.4d: Investigation-only ecosystems (Gradle, Maven, NuGet, Go, Android, AI Agents)
+        if is_investigation_only_target(
+            canon,
+            owner_app=artifact.owner_app,
+            capability_id=artifact.capability_id,
+        ) and artifact.recommended_action in (
+            RecommendedAction.TYPED_CLEANUP,
+            RecommendedAction.RECYCLE_KNOWN_CACHE,
+        ):
+            artifact.recommended_action = RecommendedAction.REVIEW_ONLY
+            artifact.evidence.append(
+                Evidence(
+                    kind="policy_guardrail",
+                    source="ArtifactPolicyEngine",
+                    value=artifact.capability_id or artifact.owner_app or canon,
+                    message="Investigation-only capability cannot propose automated cleanup.",
+                )
+            )
+
+        # Rule 2.4d: Scope-unverified CLI purge actions (Docker builder / npm / pip global caches) -> REVIEW_ONLY
+        owner_lower = (artifact.owner_app or "").strip().lower()
+        if (
+            artifact.artifact_type == "docker_builder"
+            or (artifact.artifact_type == "package_cache" and owner_lower in ("npm", "pip", "docker"))
+        ) and artifact.recommended_action in (
+            RecommendedAction.TYPED_CLEANUP,
+            RecommendedAction.RECYCLE_KNOWN_CACHE,
+        ):
+            artifact.recommended_action = RecommendedAction.REVIEW_ONLY
+            artifact.evidence.append(
+                Evidence(
+                    kind="policy_guardrail",
+                    source="ArtifactPolicyEngine",
+                    value=artifact.owner_app or artifact.artifact_type,
+                    message="CLI package/builder cache purge downgraded to REVIEW_ONLY (scope verification required).",
+                )
             )
 
         # Rule 2.5: Virtual disks (VHDX, VMDK, VDI, ISO)

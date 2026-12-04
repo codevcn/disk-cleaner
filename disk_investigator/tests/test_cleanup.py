@@ -39,60 +39,110 @@ class TestCleanup(unittest.TestCase):
                 "logical_bytes": 1024,
                 "recommended_action": RecommendedAction.TYPED_CLEANUP,
                 "user_data_probability": UserDataProbability.LOW,
-            }
+            },
+            {
+                "path": self.cache_item,
+                "artifact_type": "package_cache",
+                "owner_app": "pip",
+                "logical_bytes": 1024,
+                "recommended_action": RecommendedAction.TYPED_CLEANUP,
+                "user_data_probability": UserDataProbability.LOW,
+            },
+            {
+                "path": self.cache_item,
+                "artifact_type": "docker_builder",
+                "owner_app": "docker",
+                "logical_bytes": 1024,
+                "recommended_action": RecommendedAction.TYPED_CLEANUP,
+                "user_data_probability": UserDataProbability.LOW,
+            },
         ]
+        # ACR-01 §4: docker/npm/pip global CLI caches are excluded from automated CleanupPlan
+        plan = planner.generate_plan(target_root=self.base, candidates=candidates)
+        self.assertEqual(plan.total_items, 0)
+        self.assertEqual(plan.items, [])
 
-        # Case A: When path matches active tool cache path, bind typed action NPM_CACHE_CLEAN
-        with patch("disk_investigator.cleanup.plan_generator.get_tool_cache_path", return_value=canonicalize_path(self.cache_item).lower()):
-            plan = planner.generate_plan(target_root=self.base, candidates=candidates)
-            self.assertEqual(plan.total_items, 1)
-            self.assertEqual(plan.items[0].action_type, ActionType.NPM_CACHE_CLEAN)
-            self.assertEqual(plan.items[0].immediate_reclaimable_bytes, 1024)
-            self.assertEqual(plan.items[0].recycle_bin_bytes, 0)
-            self.assertEqual(plan.items[0].risk, RiskLevel.LOW)
-
-        # Case B: When path does not match active tool cache path, fallback safely to RECYCLE_PATH
-        with patch("disk_investigator.cleanup.plan_generator.get_tool_cache_path", return_value="c:\\other\\npm-cache"):
-            plan_fallback = planner.generate_plan(target_root=self.base, candidates=candidates)
-            self.assertEqual(plan_fallback.total_items, 1)
-            self.assertEqual(plan_fallback.items[0].action_type, ActionType.RECYCLE_PATH)
-            self.assertEqual(plan_fallback.items[0].immediate_reclaimable_bytes, 0)
-            self.assertEqual(plan_fallback.items[0].recycle_bin_bytes, 1024)
+        # Standard cache targets still produce RECYCLE_PATH plan items
+        temp_plan = planner.generate_plan(
+            target_root=self.base,
+            candidates=[{
+                "path": self.cache_item,
+                "artifact_type": "pycache",
+                "logical_bytes": 1024,
+                "recommended_action": RecommendedAction.RECYCLE_KNOWN_CACHE,
+                "user_data_probability": UserDataProbability.LOW,
+            }],
+        )
+        self.assertEqual(temp_plan.total_items, 1)
+        self.assertEqual(temp_plan.items[0].action_type, ActionType.RECYCLE_PATH)
+        self.assertEqual(temp_plan.items[0].immediate_reclaimable_bytes, 0)
+        self.assertEqual(temp_plan.items[0].recycle_bin_bytes, 1024)
+        self.assertEqual(temp_plan.items[0].risk, RiskLevel.LOW)
 
     def test_safe_executor_preflight_and_dryrun(self):
+        from disk_investigator.cleanup import CleanupPlan, PlanItem, compute_plan_hash
+        import datetime
+
         planner = PlanGenerator(cache_dir=os.path.join(self.base, "plans"))
         candidates = [
             {
                 "path": self.cache_item,
-                "artifact_type": "package_cache",
-                "owner_app": "npm",
+                "artifact_type": "temporary",
                 "logical_bytes": 1024,
-                "recommended_action": RecommendedAction.TYPED_CLEANUP,
+                "recommended_action": RecommendedAction.RECYCLE_KNOWN_CACHE,
                 "user_data_probability": UserDataProbability.LOW,
             }
         ]
-        
+
         # Test dry-run with RECYCLE_PATH: confirms projected recycle bin bytes while actual immediate is 0
         plan_recycle = planner.generate_plan(target_root=self.base, candidates=candidates)
         executor = SafeExecutor()
         res_recycle = executor.execute(plan=plan_recycle, item_ids=[1], dry_run=True)
         self.assertTrue(res_recycle.dry_run)
+        self.assertEqual(res_recycle.overall_status, "DRY_RUN")
         self.assertEqual(res_recycle.succeeded_count, 1)
         self.assertEqual(res_recycle.projected_recycle_bin_bytes, 1024)
         self.assertEqual(res_recycle.projected_immediate_reclaimable_bytes, 0)
         self.assertEqual(res_recycle.immediate_reclaimed_bytes, 0)
 
-        # Test dry-run with typed action: confirms projected immediate reclaimable bytes
-        with patch("disk_investigator.cleanup.plan_generator.get_tool_cache_path", return_value=canonicalize_path(self.cache_item).lower()):
-            plan_typed = planner.generate_plan(target_root=self.base, candidates=candidates)
-        
-        with patch("disk_investigator.cleanup.safe_executor.get_tool_cache_path", return_value=canonicalize_path(self.cache_item).lower()):
-            res_typed = executor.execute(plan=plan_typed, item_ids=[1], dry_run=True)
-            self.assertTrue(res_typed.dry_run)
-            self.assertEqual(res_typed.succeeded_count, 1)
-            self.assertEqual(res_typed.projected_immediate_reclaimable_bytes, 1024)
-            self.assertEqual(res_typed.projected_recycle_bin_bytes, 0)
-            self.assertEqual(res_typed.immediate_reclaimed_bytes, 0)
+        # Crafted/stale DOCKER_BUILDER_PRUNE plan fails closed even in dry-run (ACR-01 §3.2 & §4.1)
+        exp = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=10)).isoformat()
+        docker_item = PlanItem(
+            item_id=1,
+            path=self.cache_item,
+            expected_kind="directory",
+            candidate_bytes=1024,
+            expected_mtime=0.0,
+            risk=RiskLevel.LOW,
+            disposition=Disposition.CLEANABLE,
+            action_type=ActionType.DOCKER_BUILDER_PRUNE,
+            description="Crafted docker prune",
+            immediate_reclaimable_bytes=1024,
+            recycle_bin_bytes=0,
+            potential_reclaim_bytes=1024,
+            recommended_action=RecommendedAction.TYPED_CLEANUP.value,
+            irreversible=True,
+        )
+        crafted_plan = CleanupPlan(
+            plan_id="plan_crafted1",
+            target_root=self.base,
+            created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            expires_at=exp,
+            total_items=1,
+            total_candidate_bytes=1024,
+            total_immediate_reclaimable_bytes=1024,
+            total_recycle_bin_bytes=0,
+            total_potential_reclaim_bytes=1024,
+            items=[docker_item],
+        )
+        crafted_plan.plan_hash = compute_plan_hash(
+            crafted_plan.plan_id, crafted_plan.target_root, crafted_plan.created_at,
+            crafted_plan.items, secret_key=executor.secret_key, expires_at=exp,
+        )
+        res_docker_dry = executor.execute(plan=crafted_plan, item_ids=[1], dry_run=True)
+        self.assertEqual(res_docker_dry.overall_status, "FAILED")
+        self.assertEqual(res_docker_dry.failed_count, 1)
+        self.assertIn("DOCKER_PRUNE_SCOPE_UNVERIFIED", res_docker_dry.failed_items[0]["error"])
 
         # Ensure empty items raises ValueError (defense-in-depth against bulk deletion)
         with self.assertRaises(ValueError):

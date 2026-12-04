@@ -627,6 +627,16 @@ class TestInstaller(unittest.TestCase):
             resolved = installer.get_resource_path(asset_name)
             self.assertTrue(resolved.exists(), f"Expected brand asset missing: {resolved}")
 
+    @patch("winreg.OpenKey")
+    def test_skip_path_update_env_prevents_registry_access(self, mock_open_key):
+        target_bin = self.test_root / "DiskInvestigator" / "bin"
+        with patch.dict(os.environ, {"DISK_INVESTIGATOR_SKIP_PATH_UPDATE": "1"}):
+            ok, changed = installer.add_bin_to_user_path(target_bin)
+            self.assertTrue(ok)
+            self.assertFalse(changed)
+            self.assertTrue(installer.remove_bin_from_user_path(target_bin))
+        mock_open_key.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

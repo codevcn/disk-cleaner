@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "rule_id": "developer.maven.v1",
+  "ecosystem": "Apache Maven",
+  "capability_id": "developer.maven",
+  "domain": "developer",
+  "owner_app": "maven",
+  "mode": "investigation_only",
+  "budget": {
+    "max_depth": 4,
+    "max_entries": 15000,
+    "max_candidates": 30,
+    "timeout_sec": 5.0
+  },
+  "targets": [
+    {
+      "name": "maven_repository",
+      "base_token": "USER_HOME",
+      "pattern": ".m2\\repository",
+      "artifact_type": "maven_repository",
+      "category": "dependency",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "MEDIUM",
+      "regenerability": "PARTIAL",
+      "recovery_cost": "MEDIUM",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Maven local artifact repository; may include locally installed SNAPSHOTs (investigation-only)"
+    },
+    {
+      "name": "maven_settings_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".m2\\settings.xml",
+      "artifact_type": "maven_user_config",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "file",
+      "description": "Maven repository credentials and mirror configuration (strictly protected)"
+    },
+    {
+      "name": "maven_settings_security_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".m2\\settings-security.xml",
+      "artifact_type": "maven_user_config",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "file",
+      "description": "Maven master password encryption key (strictly protected)"
+    }
+  ]
+}

@@ -20,6 +20,14 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 APP_NAME = "DiskInvestigator"
 APP_DISPLAY_NAME = "Disk Investigator (AI-Native Storage Cleaner)"
 SKILL_FOLDER_NAME = "disk-cleanup"
+SKILL_BUNDLE_REL_FILES: Tuple[str, ...] = (
+    "agents/openai.yaml",
+    "adapters/claude-code/SKILL.md",
+    "references/cli-contract.md",
+    "references/safety-policy.md",
+    "references/workflow.md",
+    "references/troubleshooting.md",
+)
 GITHUB_REPO = "codevcn/disk-cleaner"
 
 RELEASE_ASSETS: List[str] = [
@@ -227,6 +235,12 @@ def broadcast_environment_change() -> None:
         print(f"[!] Cảnh báo: Không thể phát thông báo WM_SETTINGCHANGE: {e}")
 
 
+def _should_skip_path_registry_update() -> bool:
+    """Returns True when test/CI isolation disables HKCU\\Environment\\Path mutations."""
+    val = os.environ.get("DISK_INVESTIGATOR_SKIP_PATH_UPDATE", "").strip().lower()
+    return val in ("1", "true", "yes")
+
+
 def add_bin_to_user_path(bin_dir: Path, broadcast_fn: Optional[Any] = None) -> Tuple[bool, bool]:
     """
     Safely adds bin_dir to HKCU\\Environment\\Path using winreg.
@@ -235,6 +249,10 @@ def add_bin_to_user_path(bin_dir: Path, broadcast_fn: Optional[Any] = None) -> T
     Returns:
         (success: bool, changed: bool)
     """
+    if _should_skip_path_registry_update():
+        print(f"[*] Bỏ qua cập nhật Registry User PATH (DISK_INVESTIGATOR_SKIP_PATH_UPDATE=1): {bin_dir}")
+        return True, False
+
     if sys.platform != "win32":
         return False, False
 
@@ -280,6 +298,10 @@ def remove_bin_from_user_path(bin_dir: Path, broadcast_fn: Optional[Any] = None)
     """
     Safely removes bin_dir from HKCU\\Environment\\Path using winreg.
     """
+    if _should_skip_path_registry_update():
+        print(f"[*] Bỏ qua gỡ Registry User PATH (DISK_INVESTIGATOR_SKIP_PATH_UPDATE=1): {bin_dir}")
+        return True
+
     if sys.platform != "win32":
         return False
 

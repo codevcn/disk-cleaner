@@ -12,12 +12,30 @@ from disk_investigator.classifiers import Disposition, RiskLevel
 from disk_investigator.cleanup import (
     ActionRegistry,
     ActionType,
+    ApprovalGrant,
+    ApprovalRequest,
     CleanupPlan,
     PlanGenerator,
     PlanItem,
     SafeExecutor,
     create_default_action_registry,
 )
+
+
+class _TestAutoApproveProvider:
+    """In-memory test-only ApprovalProvider injected strictly via source DI."""
+
+    def request_approval(self, request: ApprovalRequest) -> ApprovalGrant:
+        return ApprovalGrant(
+            plan_id=request.plan_id,
+            plan_hash=request.plan_hash,
+            selected_item_ids=request.selected_item_ids,
+            selection_hash=request.selection_hash,
+            session_nonce=request.session_nonce,
+            approved_at_mono=request.created_at_mono,
+            expires_at_mono=request.expires_at_mono,
+            decision="APPROVED",
+        )
 from disk_investigator.cleanup.safe_executor import PlanIntegrityError
 from disk_investigator.models import (
     ArtifactCategory,
@@ -43,7 +61,7 @@ class TestActionFramework(unittest.TestCase):
             del os.environ["DISK_INVESTIGATOR_CACHE_DIR"]
         self.temp_dir.cleanup()
 
-    def test_schema_version_2_enforced_legacy_v1_rejected(self):
+    def test_schema_version_3_enforced_legacy_versions_rejected(self):
         target_file = os.path.join(self.base, "item.tmp")
         with open(target_file, "w") as f:
             f.write("content")
@@ -59,16 +77,14 @@ class TestActionFramework(unittest.TestCase):
                 "user_data_probability": UserDataProbability.LOW,
             }],
         )
-        self.assertEqual(plan.schema_version, 2)
+        self.assertEqual(plan.schema_version, 3)
 
-        # Force downgrade to legacy schema version 1
-        plan.schema_version = 1
-
-        executor = SafeExecutor()
-        with self.assertRaises(PlanIntegrityError) as ctx:
-            executor.execute(plan=plan, item_ids=[1], dry_run=False)
-
-        self.assertIn("LEGACY_PLAN_UNSUPPORTED", str(ctx.exception))
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
+        for legacy_ver in (1, 2):
+            plan.schema_version = legacy_ver
+            with self.assertRaises(PlanIntegrityError) as ctx:
+                executor.execute(plan=plan, item_ids=[1], dry_run=False)
+            self.assertIn("LEGACY_PLAN_UNSUPPORTED", str(ctx.exception))
 
     def test_plan_overlapping_items_filtered_out(self):
         parent_dir = os.path.join(self.base, "app_cache")
@@ -123,7 +139,7 @@ class TestActionFramework(unittest.TestCase):
         plan = planner.generate_plan(target_root=self.base, candidates=candidates)
         self.assertEqual(plan.items[0].action_type, ActionType.BROWSER_CACHE_PURGE)
 
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
 
         # Simulate browser running (e.g. chrome.exe is active)
         from disk_investigator.cleanup.action_registry import ProcessState
@@ -273,7 +289,7 @@ class TestActionFramework(unittest.TestCase):
         ]
         plan = planner.generate_plan(target_root=self.base, candidates=candidates)
 
-        executor = SafeExecutor()
+        executor = SafeExecutor(cache_dir=self.plans_dir, approval_provider=_TestAutoApproveProvider())
         from disk_investigator.cleanup.action_registry import ProcessState
         with patch("disk_investigator.cleanup.action_registry.check_process_state", return_value=ProcessState.UNKNOWN):
             res = executor.execute(plan=plan, item_ids=[1], dry_run=False)
@@ -468,6 +484,7 @@ class TestActionFramework(unittest.TestCase):
             immediate_reclaimable_bytes=0,
             recycle_bin_bytes=100,
             potential_reclaim_bytes=100,
+            recommended_action=RecommendedAction.TYPED_CLEANUP.value,
         )
         os.makedirs(bad_browser_item.path, exist_ok=True)
         err = executor.preflight_check(bad_browser_item)
@@ -491,6 +508,7 @@ class TestActionFramework(unittest.TestCase):
             immediate_reclaimable_bytes=0,
             recycle_bin_bytes=8,
             potential_reclaim_bytes=8,
+            recommended_action=RecommendedAction.TYPED_CLEANUP.value,
         )
         err = executor.preflight_check(bad_office_item)
         self.assertIsNotNone(err)

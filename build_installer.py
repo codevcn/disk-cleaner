@@ -148,6 +148,7 @@ def build_installer() -> bool:
     print(f"[3/5] Compiling single-file Setup EXE (v{version}) with embedded payload...")
     add_data_delimiter = ";" if sys.platform == "win32" else ":"
 
+    skill_bundle_dir = ROOT_DIR / "skills" / "disk-cleanup"
     cmd = [
         sys.executable,
         "-m",
@@ -168,6 +169,8 @@ def build_installer() -> bool:
         f"--add-data={str(README_PAYLOAD)}{add_data_delimiter}.",
         f"--add-data={str(BUILD_INFO_PAYLOAD)}{add_data_delimiter}.",
     ]
+    if skill_bundle_dir.is_dir():
+        cmd.append(f"--add-data={str(skill_bundle_dir)}{add_data_delimiter}skills/disk-cleanup")
     if ICON_PAYLOAD.exists():
         cmd.append(f"--icon={str(ICON_PAYLOAD)}")
         cmd.append(f"--add-data={str(ICON_PAYLOAD)}{add_data_delimiter}.")

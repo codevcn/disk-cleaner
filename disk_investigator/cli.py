@@ -29,6 +29,17 @@ if sys.platform == "win32":
         pass
 
 
+_EXECUTE_PLAN_STATUS_CONTRACT: Dict[str, tuple[str, int]] = {
+    "DRY_RUN": ("dry_run", 0),
+    "SUCCESS": ("success", 0),
+    "FAILED": ("failed", 1),
+    "CANCELLED": ("cancelled", 2),
+    "PARTIAL": ("partial", 3),
+    "UNCERTAIN": ("uncertain", 4),
+    "SKIPPED": ("skipped", 5),
+}
+
+
 def _json_output(data: Any, pretty: bool = True) -> None:
     """Outputs data as JSON to stdout."""
     indent = 2 if pretty else None
@@ -37,9 +48,14 @@ def _json_output(data: Any, pretty: bool = True) -> None:
     sys.stdout.flush()
 
 
-def _error_exit(msg: str, code: int = 1) -> None:
+def _error_exit(
+    msg: str,
+    code: int = 1,
+    pretty: bool = True,
+    status: str = "error",
+) -> None:
     """Outputs error envelope in JSON and terminates."""
-    _json_output({"status": "error", "error": msg}, pretty=True)
+    _json_output({"status": status, "error": msg}, pretty=pretty)
     sys.exit(code)
 
 
@@ -491,21 +507,31 @@ def main(args: Optional[List[str]] = None) -> int:
             planner = PlanGenerator()
             plan = planner.load_plan(parsed.plan_id)
             if not plan:
-                _error_exit(f"Plan ID '{parsed.plan_id}' not found in cache")
+                _error_exit(f"Plan ID '{parsed.plan_id}' not found in cache", code=1, pretty=pretty, status="failed")
 
             try:
                 item_ids = [int(i.strip()) for i in parsed.items.split(",") if i.strip()]
             except ValueError:
-                _error_exit(f"Invalid items list: '{parsed.items}'. Must be comma-separated integers like '1,2,3'")
+                _error_exit(
+                    f"Invalid items list: '{parsed.items}'. Must be comma-separated integers like '1,2,3'",
+                    code=1,
+                    pretty=pretty,
+                    status="failed",
+                )
 
             executor = SafeExecutor()
             dry_run = not parsed.apply
             result = executor.execute(plan=plan, item_ids=item_ids, dry_run=dry_run)
-            _json_output({"status": "success", "execution": result.to_dict()}, pretty=pretty)
-            return 0
+            top_status, exit_code = _EXECUTE_PLAN_STATUS_CONTRACT.get(
+                result.overall_status,
+                ("failed", 1),
+            )
+            _json_output({"status": top_status, "execution": result.to_dict()}, pretty=pretty)
+            return exit_code
 
     except Exception as e:
-        _error_exit(str(e))
+        err_status = "failed" if parsed.command == "execute-plan" else "error"
+        _error_exit(str(e), code=1, pretty=pretty, status=err_status)
 
     return 0
 

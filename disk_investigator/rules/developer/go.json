@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "rule_id": "developer.go.v1",
+  "ecosystem": "Go Toolchain",
+  "capability_id": "developer.go",
+  "domain": "developer",
+  "owner_app": "go",
+  "mode": "investigation_only",
+  "budget": {
+    "max_depth": 4,
+    "max_entries": 15000,
+    "max_candidates": 40,
+    "timeout_sec": 5.0
+  },
+  "targets": [
+    {
+      "name": "go_mod_cache",
+      "base_token": "USER_HOME",
+      "pattern": "go\\pkg\\mod",
+      "artifact_type": "go_mod_cache",
+      "category": "dependency",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "MEDIUM",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Go module download cache; manage via 'go clean -modcache' (investigation-only)"
+    },
+    {
+      "name": "go_build_cache",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "go-build",
+      "artifact_type": "go_build_cache",
+      "category": "build_artifact",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "LOW",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Go compiler incremental build cache; manage via 'go clean -cache' (investigation-only)"
+    },
+    {
+      "name": "go_src_protected",
+      "base_token": "USER_HOME",
+      "pattern": "go\\src",
+      "artifact_type": "go_user_source",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "User Go source repositories under GOPATH\\src (strictly protected)"
+    }
+  ]
+}

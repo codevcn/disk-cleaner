@@ -748,6 +748,37 @@ def install(
             shutil.copy2(src_readme, target_docs)
             shutil.copy2(src_readme, target_skill_ref_docs)
 
+            # Deploy multi-agent portable skill assets while backing up user-modified files
+            installed_skill_assets: Dict[str, str] = {}
+            src_skill_bundle = get_resource_path(f"skills/{common_lifecycle.SKILL_FOLDER_NAME}")
+            if not src_skill_bundle.is_dir() and src_skill.parent.name == common_lifecycle.SKILL_FOLDER_NAME:
+                src_skill_bundle = src_skill.parent
+            if src_skill_bundle.is_dir():
+                prev_assets = prev_manifest.get("installed_skill_assets", {}) if isinstance(prev_manifest, dict) else {}
+                if not isinstance(prev_assets, dict):
+                    prev_assets = {}
+                ts_asset = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                for rel_posix in common_lifecycle.SKILL_BUNDLE_REL_FILES:
+                    src_asset = src_skill_bundle / Path(rel_posix)
+                    if not src_asset.is_file():
+                        continue
+                    dst_asset = skill_dir / Path(rel_posix)
+                    dst_asset.parent.mkdir(parents=True, exist_ok=True)
+                    new_asset_hash = compute_sha256(src_asset)
+                    if dst_asset.exists():
+                        curr_asset_hash = compute_sha256(dst_asset)
+                        recorded_asset_hash = prev_assets.get(rel_posix)
+                        if curr_asset_hash != new_asset_hash and (
+                            recorded_asset_hash is None or curr_asset_hash != recorded_asset_hash
+                        ):
+                            bk_path = dst_asset.with_name(f"{dst_asset.name}.user-backup-{ts_asset}")
+                            shutil.copy2(dst_asset, bk_path)
+                            emit_log(f"[+] Bảo lưu tùy chỉnh người dùng: {bk_path.name}", "info")
+                    tmp_asset = dst_asset.with_name(f"{dst_asset.name}.tmp")
+                    shutil.copy2(src_asset, tmp_asset)
+                    os.replace(str(tmp_asset), str(dst_asset))
+                    installed_skill_assets[rel_posix] = new_asset_hash
+
             # Deploy lifecycle binaries for self-contained uninstallation/upgrades
             curr_proc = Path(sys.executable)
             if curr_proc.name.lower() == "disk-investigator-setup.exe" and curr_proc.exists():
@@ -789,6 +820,7 @@ def install(
                 "skill_file": str(target_skill),
                 "skill_sha256": compute_sha256(target_skill),
                 "skill_backup": skill_backup_path,
+                "installed_skill_assets": installed_skill_assets,
                 "path_configured": path_ok,
             }
             call_lifecycle_fn(write_manifest, install_dir, manifest_data)

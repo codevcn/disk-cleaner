@@ -57,7 +57,24 @@ class DeveloperStorageDetector(BaseDetector):
         for raw in raw_artifacts:
             canon = canonicalize_path(raw.path)
 
-            if raw.artifact_type in ("package_cache", "pycache"):
+            cap_id = None
+            if raw.owner_app and raw.owner_app.lower() == "gradle":
+                cat = ArtifactCategory.CACHE
+                action = RecommendedAction.REVIEW_ONLY
+                udp = UserDataProbability.MEDIUM
+                rec_cost = RecoveryCost.MEDIUM
+                cap_id = "developer.gradle"
+            elif raw.artifact_type == "package_cache" and (raw.owner_app or "").lower() in ("npm", "pip", "docker"):
+                cat = ArtifactCategory.CACHE
+                action = RecommendedAction.REVIEW_ONLY
+                udp = UserDataProbability.LOW
+                rec_cost = RecoveryCost.MEDIUM
+            elif raw.artifact_type == "docker_builder":
+                cat = ArtifactCategory.CACHE
+                action = RecommendedAction.REVIEW_ONLY
+                udp = UserDataProbability.LOW
+                rec_cost = RecoveryCost.MEDIUM
+            elif raw.artifact_type in ("package_cache", "pycache"):
                 cat = ArtifactCategory.CACHE
                 action = RecommendedAction.RECYCLE_KNOWN_CACHE
                 udp = UserDataProbability.LOW
@@ -99,7 +116,7 @@ class DeveloperStorageDetector(BaseDetector):
                     category=cat,
                     artifact_type=raw.artifact_type,
                     owner_app=raw.owner_app,
-                    capability_id=None,
+                    capability_id=cap_id,
                     source_detector=self.detector_id,
                     logical_bytes=raw.logical_bytes,
                     mtime=raw.mtime,

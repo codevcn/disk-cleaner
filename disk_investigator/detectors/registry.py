@@ -103,6 +103,7 @@ def create_default_registry() -> DetectorRegistry:
     from .gaming import SteamGamingDetector
     from .general import DicomMedicalDetector
     from .office import OfficeCacheDetector, OutlookStorageDetector, TeamsCacheDetector
+    from .rule_engine import DeclarativeRuleDetector
     from .streaming import OBSStudioDetector
     from .system import CrashDumpDetector, UserTempDetector
 
@@ -124,6 +125,7 @@ def create_default_registry() -> DetectorRegistry:
         OllamaModelDetector(),
         HuggingFaceCacheDetector(),
         DicomMedicalDetector(),
+        DeclarativeRuleDetector(),
     ]
 
     for det in default_detectors:

@@ -8,7 +8,7 @@ standard filesystem paths, and PATH executable resolution.
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from ..models import Capability, Confidence, Evidence
 from .probes import (
@@ -43,6 +43,9 @@ class CapabilityDiscovery:
         discoverers = [
             self._discover_chrome,
             self._discover_edge,
+            self._discover_firefox,
+            self._discover_brave,
+            self._discover_coccoc,
             self._discover_outlook,
             self._discover_teams,
             self._discover_premiere,
@@ -56,6 +59,15 @@ class CapabilityDiscovery:
             self._discover_jetbrains,
             self._discover_node,
             self._discover_python,
+            self._discover_gradle,
+            self._discover_maven,
+            self._discover_nuget,
+            self._discover_go,
+            self._discover_android_sdk,
+            self._discover_android_avd,
+            self._discover_claude_code,
+            self._discover_codex,
+            self._discover_antigravity,
             self._discover_ollama,
             self._discover_huggingface,
         ]
@@ -482,13 +494,19 @@ class CapabilityDiscovery:
 
     def _discover_jetbrains(self) -> Optional[Capability]:
         evidence: List[Evidence] = []
+        data_roots: List[str] = []
         local_app = self.fs.get_env("LOCALAPPDATA")
-        data_roots = []
         if local_app:
             jb = os.path.join(local_app, "JetBrains")
             if self.fs.path_exists(jb):
                 data_roots.append(jb)
-                evidence.append(Evidence("filesystem_dir", "LOCALAPPDATA", jb, "JetBrains AppData directory"))
+                evidence.append(Evidence("filesystem_dir", "LOCALAPPDATA", jb, "JetBrains local cache root"))
+        app_data = self.fs.get_env("APPDATA")
+        if app_data:
+            jb_roam = os.path.join(app_data, "JetBrains")
+            if self.fs.path_exists(jb_roam):
+                data_roots.append(jb_roam)
+                evidence.append(Evidence("filesystem_dir", "APPDATA", jb_roam, "JetBrains roaming config root"))
 
         if data_roots:
             return Capability(
@@ -499,6 +517,188 @@ class CapabilityDiscovery:
                 evidence=evidence,
             )
         return None
+
+    def _discover_ecosystem(
+        self,
+        capability_id: str,
+        label: str,
+        reg_queries: Tuple[str, ...],
+        dir_specs: Tuple[Tuple[str, Tuple[str, ...]], ...],
+        exe_names: Tuple[str, ...] = (),
+        exe_path_filter: Optional[str] = None,
+    ) -> Optional[Capability]:
+        """Unified non-invasive probe helper for browsers, developer toolchains, and AI agents."""
+        evidence: List[Evidence] = []
+        exe_paths: List[str] = []
+        data_roots: List[str] = []
+        version: Optional[str] = None
+
+        for env_key, rel_parts in dir_specs:
+            base = self.fs.get_env(env_key)
+            if not base:
+                continue
+            cand = os.path.join(base, *rel_parts)
+            if self.fs.path_exists(cand) and cand not in data_roots:
+                data_roots.append(cand)
+                evidence.append(Evidence("filesystem_dir", env_key, cand, f"{label} root directory"))
+
+        for exe_name in exe_names:
+            found = self.exe.find_executable(exe_name)
+            if found:
+                if exe_path_filter and exe_path_filter not in found.lower():
+                    continue
+                if found not in exe_paths:
+                    exe_paths.append(found)
+                    evidence.append(Evidence("executable_lookup", "PATH", found, f"{label} binary found"))
+
+        for q in reg_queries:
+            for reg in self.reg.find_installed_apps(q):
+                if reg.display_version and not version:
+                    version = reg.display_version
+                if reg.install_location and self.fs.path_exists(reg.install_location):
+                    if reg.install_location not in data_roots:
+                        data_roots.append(reg.install_location)
+                evidence.append(Evidence("registry_install", reg.key, reg.display_name, f"{label} registered"))
+
+        if data_roots or exe_paths or evidence:
+            return Capability(
+                capability_id=capability_id,
+                detected=True,
+                confidence=Confidence.HIGH,
+                version=version,
+                executable_paths=exe_paths,
+                data_roots=data_roots,
+                evidence=evidence,
+            )
+        return None
+
+    def _discover_firefox(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="browser.firefox",
+            label="Mozilla Firefox",
+            reg_queries=("Mozilla Firefox",),
+            dir_specs=(
+                ("LOCALAPPDATA", ("Mozilla", "Firefox", "Profiles")),
+                ("APPDATA", ("Mozilla", "Firefox", "Profiles")),
+            ),
+            exe_names=("firefox", "firefox.exe"),
+        )
+
+    def _discover_brave(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="browser.brave",
+            label="Brave Browser",
+            reg_queries=("Brave",),
+            dir_specs=(("LOCALAPPDATA", ("BraveSoftware", "Brave-Browser", "User Data")),),
+            exe_names=("brave", "brave.exe"),
+        )
+
+    def _discover_coccoc(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="browser.coccoc",
+            label="CocCoc Browser",
+            reg_queries=("Cốc Cốc", "CocCoc"),
+            dir_specs=(
+                ("LOCALAPPDATA", ("CocCoc", "Browser", "User Data")),
+                ("LOCALAPPDATA", ("CocCoc", "Browser", "Application")),
+            ),
+            exe_names=("browser.exe",),
+            exe_path_filter="coccoc",
+        )
+
+    def _discover_gradle(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="developer.gradle",
+            label="Gradle",
+            reg_queries=(),
+            dir_specs=(("USERPROFILE", (".gradle",)),),
+            exe_names=("gradle", "gradle.bat"),
+        )
+
+    def _discover_maven(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="developer.maven",
+            label="Apache Maven",
+            reg_queries=(),
+            dir_specs=(("USERPROFILE", (".m2",)),),
+            exe_names=("mvn", "mvn.cmd"),
+        )
+
+    def _discover_nuget(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="developer.nuget",
+            label="NuGet / .NET",
+            reg_queries=(),
+            dir_specs=(
+                ("USERPROFILE", (".nuget",)),
+                ("LOCALAPPDATA", ("NuGet",)),
+            ),
+            exe_names=("nuget", "nuget.exe"),
+        )
+
+    def _discover_go(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="developer.go",
+            label="Go Toolchain",
+            reg_queries=(),
+            dir_specs=(
+                ("USERPROFILE", ("go", "pkg", "mod")),
+                ("LOCALAPPDATA", ("go-build",)),
+            ),
+            exe_names=("go", "go.exe"),
+        )
+
+    def _discover_android_sdk(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="developer.android_sdk",
+            label="Android SDK",
+            reg_queries=(),
+            dir_specs=(
+                ("LOCALAPPDATA", ("Android", "Sdk")),
+                ("ANDROID_HOME", ()),
+                ("ANDROID_SDK_ROOT", ()),
+            ),
+            exe_names=("sdkmanager", "sdkmanager.bat", "adb", "adb.exe"),
+        )
+
+    def _discover_android_avd(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="developer.android_avd",
+            label="Android Virtual Device (AVD)",
+            reg_queries=(),
+            dir_specs=(("USERPROFILE", (".android", "avd")),),
+            exe_names=("emulator", "emulator.exe"),
+        )
+
+    def _discover_claude_code(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="ai_agent.claude_code",
+            label="Claude Code",
+            reg_queries=(),
+            dir_specs=(("USERPROFILE", (".claude",)),),
+            exe_names=("claude", "claude.cmd", "claude.exe"),
+        )
+
+    def _discover_codex(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="ai_agent.codex",
+            label="OpenAI Codex CLI",
+            reg_queries=(),
+            dir_specs=(("USERPROFILE", (".codex",)),),
+            exe_names=("codex", "codex.cmd", "codex.exe"),
+        )
+
+    def _discover_antigravity(self) -> Optional[Capability]:
+        return self._discover_ecosystem(
+            capability_id="ai_agent.antigravity",
+            label="Google Antigravity",
+            reg_queries=("Antigravity",),
+            dir_specs=(
+                ("USERPROFILE", (".gemini", "antigravity")),
+                ("USERPROFILE", (".gemini", "config")),
+            ),
+            exe_names=("agy", "agy.cmd"),
+        )
 
     def _discover_node(self) -> Optional[Capability]:
         evidence: List[Evidence] = []

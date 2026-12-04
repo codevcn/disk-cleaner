@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Disk Investigator Declarative Rule Schema v1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "rule_id",
+    "ecosystem",
+    "capability_id",
+    "domain",
+    "owner_app",
+    "mode",
+    "targets"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "rule_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$" },
+    "ecosystem": { "type": "string" },
+    "capability_id": { "type": "string" },
+    "domain": {
+      "enum": ["system", "browser", "office", "creator", "gaming", "streaming", "developer", "ai_ml", "general"]
+    },
+    "owner_app": { "type": "string" },
+    "mode": { "enum": ["cleanup_candidate", "investigation_only"] },
+    "description": { "type": "string" },
+    "process_guard": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.exe$" }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_depth": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "max_entries": { "type": "integer", "minimum": 1, "maximum": 25000 },
+        "max_candidates": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "timeout_sec": { "type": "number", "exclusiveMinimum": 0, "maximum": 10.0 }
+      }
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "base_token",
+          "pattern",
+          "artifact_type",
+          "category",
+          "recommended_action",
+          "user_data_probability",
+          "regenerability",
+          "recovery_cost"
+        ],
+        "properties": {
+          "name": { "type": "string" },
+          "base_token": {
+            "enum": ["USER_HOME", "LOCAL_APP_DATA", "ROAMING_APP_DATA", "PROGRAM_DATA", "PROGRAM_FILES", "TEMP"]
+          },
+          "pattern": { "type": "string" },
+          "artifact_type": { "type": "string" },
+          "category": { "type": "string" },
+          "recommended_action": {
+            "enum": ["RECYCLE_KNOWN_CACHE", "TYPED_CLEANUP", "REVIEW_ONLY", "BLOCK", "KEEP"]
+          },
+          "user_data_probability": { "enum": ["LOW", "MEDIUM", "HIGH"] },
+          "regenerability": { "enum": ["FULL", "PARTIAL", "NONE"] },
+          "recovery_cost": { "enum": ["LOW", "MEDIUM", "HIGH", "IMPOSSIBLE"] },
+          "confidence": { "enum": ["HIGH", "MEDIUM", "LOW"] },
+          "target_kind": { "enum": ["any", "dir", "file"] },
+          "exclude_names": { "type": "array", "items": { "type": "string" } },
+          "exclude_subpaths": { "type": "array", "items": { "type": "string" } },
+          "description": { "type": "string" }
+        }
+      }
+    }
+  }
+}

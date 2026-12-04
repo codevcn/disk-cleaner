@@ -1,0 +1,87 @@
+{
+  "schema_version": "1.0",
+  "rule_id": "developer.gradle.v1",
+  "ecosystem": "Gradle",
+  "capability_id": "developer.gradle",
+  "domain": "developer",
+  "owner_app": "gradle",
+  "mode": "investigation_only",
+  "budget": {
+    "max_depth": 4,
+    "max_entries": 15000,
+    "max_candidates": 40,
+    "timeout_sec": 5.0
+  },
+  "targets": [
+    {
+      "name": "gradle_caches",
+      "base_token": "USER_HOME",
+      "pattern": ".gradle\\caches",
+      "artifact_type": "gradle_cache",
+      "category": "cache",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "MEDIUM",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Gradle dependency and build cache (investigation-only: inspect size and clean via Gradle/Studio)"
+    },
+    {
+      "name": "gradle_wrapper_dists",
+      "base_token": "USER_HOME",
+      "pattern": ".gradle\\wrapper\\dists",
+      "artifact_type": "gradle_wrapper",
+      "category": "dependency",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "MEDIUM",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Downloaded Gradle wrapper distributions (investigation-only)"
+    },
+    {
+      "name": "gradle_daemon_logs",
+      "base_token": "USER_HOME",
+      "pattern": ".gradle\\daemon",
+      "artifact_type": "gradle_daemon",
+      "category": "log",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "LOW",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Gradle daemon runtime state and logs (investigation-only)"
+    },
+    {
+      "name": "gradle_properties_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".gradle\\gradle.properties",
+      "artifact_type": "gradle_user_config",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "file",
+      "description": "Global Gradle configuration and repository credentials (strictly protected)"
+    },
+    {
+      "name": "gradle_init_d_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".gradle\\init.d",
+      "artifact_type": "gradle_user_config",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Gradle initialization scripts (strictly protected)"
+    }
+  ]
+}

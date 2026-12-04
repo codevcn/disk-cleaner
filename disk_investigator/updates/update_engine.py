@@ -209,6 +209,24 @@ class UpdateEngine:
             try:
                 client = GitHubReleaseClient(repo=self.cache_mgr.repo)
                 rel = client.get_latest_release(timeout=8.0)
+                if getattr(rel, "prerelease", False) or getattr(rel, "draft", False) or "-" in str(rel.tag):
+                    cache_obj = UpdateCache(
+                        schema_version=1,
+                        repo=self.cache_mgr.repo,
+                        current_version=current_version,
+                        latest_version=current_version,
+                        release_url="",
+                        published_at="",
+                        checked_at=time.time(),
+                        update_available=False,
+                        freshness=CacheFreshness.FRESH,
+                        message="Stable channel is up to date (pre-release/draft builds ignored).",
+                    )
+                    self.cache_mgr.write_cache(cache_obj)
+                    res = cache_obj.to_dict()
+                    res["status"] = "checked"
+                    res["prerelease_ignored"] = True
+                    return res
                 update_avail = parse_semver(rel.version) > parse_semver(current_version)
                 cache_obj = UpdateCache(
                     schema_version=1,
@@ -316,6 +334,16 @@ class UpdateEngine:
                     target_version=current_version,
                     message="Failed to query latest release from GitHub.",
                     error=str(e),
+                )
+
+            if getattr(rel, "prerelease", False) or getattr(rel, "draft", False):
+                return UpdateResult(
+                    state=UpdateState.BLOCKED,
+                    from_version=current_version,
+                    target_version=current_version,
+                    release_url=rel.release_url,
+                    message=f"Release '{rel.tag}' is marked pre-release/draft and is excluded from automatic stable updates.",
+                    error="PRE_RELEASE_CHANNEL_BLOCKED",
                 )
 
             # Strict semver tag validation (vX.Y.Z)

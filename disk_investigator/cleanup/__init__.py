@@ -1,27 +1,108 @@
-"""
-Cleanup planning and safe execution package for disk_investigator.
-"""
+"""Cleanup proposal, native authorization, and safe execution package."""
 
 from .action_registry import (
     ActionHandler,
     ActionRegistry,
+    BaseActionHandler,
+    BrowserCacheHandler,
+    CreatorCacheHandler,
+    DockerBuilderHandler,
+    GamingCacheHandler,
+    NpmCacheHandler,
+    OfficeCacheHandler,
+    PipCacheHandler,
+    ProcessState,
+    RecyclePathHandler,
+    StreamingLogsHandler,
+    check_process_state,
     create_default_action_registry,
     is_process_running,
 )
 from .action_types import ActionType
-from .plan_generator import CleanupPlan, PlanGenerator, PlanItem
-from .safe_executor import ExecutionResult, SafeExecutor, send_to_recycle_bin
+from .approval_gui import (
+    APPROVAL_TTL_SECONDS,
+    DIALOG_TITLE,
+    NativeApprovalProvider,
+    compute_selection_hash,
+    sanitize_display_text,
+    verify_approval_grant,
+)
+from .concurrency import ExecutionConcurrencyError, acquire_execution_lock
+from .execution_contract import (
+    ActionResult,
+    ApprovalGrant,
+    ApprovalItemSummary,
+    ApprovalProvider,
+    ApprovalRequest,
+    ExecutionContext,
+    ExecutionStatus,
+)
+from .plan_generator import (
+    DEFAULT_PLAN_TTL_SECONDS,
+    ELIGIBLE_DECLARATIVE_CAPABILITIES,
+    IRREVERSIBLE_ACTIONS,
+    PLAN_SCHEMA_VERSION,
+    CleanupPlan,
+    PlanGenerator,
+    PlanItem,
+    StrictPlanParseError,
+    compute_plan_hash,
+    parse_strict_plan_json,
+)
+from .safe_executor import (
+    ExecutionCoordinator,
+    ExecutionResult,
+    PlanIntegrityError,
+    SafeExecutor,
+    send_to_recycle_bin,
+)
 
 __all__ = [
     "ActionType",
     "ActionHandler",
     "ActionRegistry",
-    "create_default_action_registry",
+    "BaseActionHandler",
+    "RecyclePathHandler",
+    "NpmCacheHandler",
+    "PipCacheHandler",
+    "DockerBuilderHandler",
+    "BrowserCacheHandler",
+    "OfficeCacheHandler",
+    "CreatorCacheHandler",
+    "GamingCacheHandler",
+    "StreamingLogsHandler",
+    "ProcessState",
+    "check_process_state",
     "is_process_running",
+    "create_default_action_registry",
+    "ExecutionStatus",
+    "ActionResult",
+    "ApprovalItemSummary",
+    "ApprovalRequest",
+    "ApprovalGrant",
+    "ApprovalProvider",
+    "ExecutionContext",
+    "NativeApprovalProvider",
+    "APPROVAL_TTL_SECONDS",
+    "DIALOG_TITLE",
+    "compute_selection_hash",
+    "sanitize_display_text",
+    "verify_approval_grant",
+    "ExecutionConcurrencyError",
+    "acquire_execution_lock",
+    "PLAN_SCHEMA_VERSION",
+    "DEFAULT_PLAN_TTL_SECONDS",
+    "ELIGIBLE_DECLARATIVE_CAPABILITIES",
+    "IRREVERSIBLE_ACTIONS",
+    "StrictPlanParseError",
+    "parse_strict_plan_json",
+    "compute_plan_hash",
+    "PlanItem",
     "CleanupPlan",
     "PlanGenerator",
-    "PlanItem",
-    "ExecutionResult",
     "SafeExecutor",
+    "ExecutionCoordinator",
+    "ExecutionResult",
+    "PlanIntegrityError",
     "send_to_recycle_bin",
 ]

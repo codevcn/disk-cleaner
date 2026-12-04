@@ -96,6 +96,8 @@ class GitHubReleaseClient:
             published_at=published_at,
             release_name=release_name,
             assets=assets,
+            prerelease=bool(payload.get("prerelease", False)),
+            draft=bool(payload.get("draft", False)),
         )
 
     def download_text(self, url: str, timeout: float = 10.0) -> str:

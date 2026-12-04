@@ -1,0 +1,101 @@
+{
+  "schema_version": "1.0",
+  "rule_id": "developer.android_sdk.v1",
+  "ecosystem": "Android SDK",
+  "capability_id": "developer.android_sdk",
+  "domain": "developer",
+  "owner_app": "android_sdk",
+  "mode": "investigation_only",
+  "budget": {
+    "max_depth": 4,
+    "max_entries": 15000,
+    "max_candidates": 40,
+    "timeout_sec": 5.0
+  },
+  "targets": [
+    {
+      "name": "android_sdk_system_images",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "Android\\Sdk\\system-images",
+      "artifact_type": "android_sdk_system_images",
+      "category": "virtual_disk",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "MEDIUM",
+      "regenerability": "PARTIAL",
+      "recovery_cost": "HIGH",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Android emulator system images; uninstall via Android Studio SDK Manager (investigation-only)"
+    },
+    {
+      "name": "android_sdk_platforms",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "Android\\Sdk\\platforms",
+      "artifact_type": "android_sdk_platforms",
+      "category": "dependency",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "HIGH",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Installed Android SDK API platforms (investigation-only)"
+    },
+    {
+      "name": "android_sdk_ndk",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "Android\\Sdk\\ndk",
+      "artifact_type": "android_sdk_ndk",
+      "category": "dependency",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "HIGH",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Android NDK side-by-side toolchains (investigation-only)"
+    },
+    {
+      "name": "android_sdk_build_tools",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "Android\\Sdk\\build-tools",
+      "artifact_type": "android_sdk_build_tools",
+      "category": "dependency",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "MEDIUM",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Android SDK build-tools versions (investigation-only)"
+    },
+    {
+      "name": "android_sdk_temp",
+      "base_token": "LOCAL_APP_DATA",
+      "pattern": "Android\\Sdk\\.temp",
+      "artifact_type": "android_sdk_temp",
+      "category": "temporary",
+      "recommended_action": "REVIEW_ONLY",
+      "user_data_probability": "LOW",
+      "regenerability": "FULL",
+      "recovery_cost": "LOW",
+      "confidence": "HIGH",
+      "target_kind": "dir",
+      "description": "Android SDK Manager staging downloads (investigation-only)"
+    },
+    {
+      "name": "android_debug_keystore_protected",
+      "base_token": "USER_HOME",
+      "pattern": ".android\\debug.keystore",
+      "artifact_type": "android_signing_key",
+      "category": "user_document",
+      "recommended_action": "BLOCK",
+      "user_data_probability": "HIGH",
+      "regenerability": "NONE",
+      "recovery_cost": "IMPOSSIBLE",
+      "confidence": "HIGH",
+      "target_kind": "file",
+      "description": "Android debug signing keystore (strictly protected)"
+    }
+  ]
+}

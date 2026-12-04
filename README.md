@@ -5,20 +5,22 @@
 # General-Purpose Windows AI Storage Investigator (Windows 11)
 
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
+[![Version](https://img.shields.io/badge/version-2.6.0-blue.svg)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D6.svg)](https://www.microsoft.com/windows/)
-[![Architecture](https://img.shields.io/badge/safety-HMAC--SHA256%20%7C%20RecycleBin%20%7C%20Fail--Closed-success.svg)](#safety-invariants--threat-model)
-[![Tests](https://img.shields.io/badge/tests-194%2F194%20passed%20(100%25)-brightgreen.svg)](#testing--verification)
+[![Architecture](https://img.shields.io/badge/safety-DPAPI%20%7C%20IFileOperation%20%7C%20NativeGUI-success.svg)](#safety-invariants--threat-model)
 [![Standalone](https://img.shields.io/badge/executable-single--file%20exe-orange.svg)](#standalone-executable-packaging)
 
 </div>
 
-An autonomous filesystem investigation and safe storage cleanup harness designed specifically for **Google Antigravity** AI agents and power users on **Windows 11**.
+An autonomous filesystem investigation and safe storage cleanup harness designed specifically for **Windows 11** AI coding agents (**Google Antigravity**, **OpenAI Codex CLI**, **Claude Code**) and power users.
 
-Transformed from a developer-only cleaner into a **General-Purpose Windows AI Storage Investigator**, covering 8 major software ecosystems: **System, Browser, Office, Creator, Streaming, Gaming, Developer, and AI/ML**, with strict healthcare/medical data protections.
+> **⚠️ Pre-release — Restricted Preview (`v2.6.0`)**: This public preview is limited to **read-only storage investigation, classification, cryptographically signed cleanup planning, and authorization/dry-run validation**. No destructive cleanup action (Recycle Bin or `docker`/`npm`/`pip` purge) is enabled in public preview binaries pending isolated Windows 11 VM verification (`PV01–PV05`).
 
-Instead of a traditional "black-box" disk cleaner that blindly wipes files without context, **Disk Investigator** provides a conversational, forensic, and auditable storage optimization workflow:
+Transformed into a **General-Purpose Windows AI Storage Investigator (`v2.6.0` Trust & Safety Foundation)**, covering 8 major software domains and 13 additional declarative ecosystems (**Firefox**, **Brave**, **CocCoc**, **JetBrains**, plus strictly `INVESTIGATION_ONLY` diagnostics for **Gradle**, **Maven**, **NuGet**, **Go**, **Android SDK**, **Android AVD**, **Claude Code**, **Codex**, and **Antigravity**).
 
-$$\text{Capabilities} \longrightarrow \text{Investigation} \longrightarrow \text{Semantic Explanation} \longrightarrow \text{Auditable Plan v2} \longrightarrow \text{Human Approval Gate} \longrightarrow \text{Safe Execution} \longrightarrow \text{Verification}$$
+Instead of a traditional "black-box" disk cleaner that blindly wipes files without context, **Disk Investigator** enforces a human-in-the-loop, auditable storage optimization pipeline:
+
+$$\text{Capabilities} \longrightarrow \text{Investigation} \longrightarrow \text{CleanupPlan v3} \longrightarrow \text{Dry Run} \longrightarrow \text{Native GUI Approval} \longrightarrow \text{COM Verification}$$
 
 ---
 
@@ -96,8 +98,8 @@ $$\text{Capabilities} \longrightarrow \text{Investigation} \longrightarrow \text
                                      |
                                      v
                       +-----------------------------+
-                      | Windows Shell Recycle Bin   |
-                      | (SHFileOperationW Undoable) |
+                      | Windows COM IFileOperation  |
+                      | (Native Undoable RecycleBin)|
                       +-----------------------------+
 ```
 
@@ -105,35 +107,33 @@ $$\text{Capabilities} \longrightarrow \text{Investigation} \longrightarrow \text
 
 ## Safety Invariants & Threat Model
 
-Disk Investigator enforces strict, fail-closed security invariants at both the investigation and execution layers:
+Disk Investigator (`v2.6.0`) enforces strict, fail-closed security invariants at both the investigation and execution layers:
 
 ### 1. Read-Only by Default
-All investigation commands (`doctor`, `overview`, `scan`, `drilldown`, `detect-*`, `cleanup-plan`) are **strictly read-only**. They examine disk usage, inspect metadata, and generate structured reports without altering a single byte on disk.
+All investigation commands (`doctor`, `discover-capabilities`, `investigate`, `overview`, `scan`, `drilldown`, `detect-*`, `cleanup-plan`) are **strictly read-only**. They examine disk usage, inspect metadata, and generate structured reports without altering a single byte on disk.
 
-### 2. Cryptographic Plan Integrity (HMAC-SHA256)
-Every generated `CleanupPlan` is sealed with an **HMAC-SHA256** signature using an isolated, ephemeral session secret stored under `.investigation_cache/secret.key`. Any manual tampering with target paths, risk classifications, or plan parameters immediately invalidates the signature and causes the execution engine to fail closed.
+### 2. Cryptographic Plan Integrity (DPAPI + HMAC-SHA256, Schema v3)
+Every generated `CleanupPlan` (Schema `v3`, with `expires_at` TTL) is sealed with **HMAC-SHA256** using a Windows DPAPI user-scope encrypted secret key protected by owner-only Win32 DACLs under `%LOCALAPPDATA%\DiskInvestigator\`. Duplicate JSON keys, `NaN`, `Infinity`, corrupted secret blobs, and expired or tampered plans fail closed.
 
-### 3. TOCTOU & Stale-Plan Defense
-Between the time a plan is generated and the moment the user approves execution, files can be modified, replaced, or swapped. Before any operation:
-- **Pre-flight verification** confirms each target's current file size and modification time (`mtime`) against the snapshot taken at planning time.
-- If any drift is detected, execution aborts with a `STALE_PLAN` refusal.
+### 3. NTFS Identity & Anti-TOCTOU Stat-Tree Verification
+Between plan generation and execution, targets bind 128-bit NTFS `FileIdInfo`, volume serial, 64-bit timestamps, ancestor reparse checks, and bounded `sha256-stat-tree-v1` digests. Any drift at pre-flight or inside COM `PreDeleteItem` aborts cleanly (`STALE_PLAN`).
 
-### 4. Windows 8.3 Short-Name Alias Defense
-Adversarial or malformed paths using legacy 8.3 short-name aliases (e.g. `C:\PROGRA~1` for `C:\Program Files`, or short aliases pointing into Cloud Sync folders) are resolved to their fully canonical, long NTFS forms before any policy validation or boundary checks take place.
+### 4. Windows 8.3 Short-Name Alias, Hardlink, ADS & Cloud Placeholder Defense
+Short aliases are canonicalized to long NTFS paths, and hardlinks (`nNumberOfLinks > 1`), Alternate Data Streams (`path:stream`), and cloud placeholders are refused before execution.
 
 ### 5. Reparse Point & Junction Loop Prevention
-The scanning engine recognizes directory junctions, symlinks, and volume mounts. It refuses to recurse across junctions or treat junctions as disposable folders, preventing infinite loops and catastrophic deletion across volume boundaries.
+The scanning engine, declarative rule matcher, `SafeExecutor`, and `UninstallEngine` refuse to follow symlinks, directory junctions, or volume mount points.
 
-### 6. Critical Boundary Protections
+### 6. Critical Boundary & D07 Policy Protections
 The system strictly hard-blocks cleanup targeting:
-- Operating system roots (`C:\Windows`, `System32`, `WinSxS`).
-- Cloud storage synchronization roots (OneDrive, Dropbox, Google Drive, iCloud).
-- User profile root directories (`C:\Users\<User>`).
-- WSL2 Virtual Hard Disks (`ext4.vhdx`).
-- Non-fixed or mapped network drives (UNC paths, WebDAV, SMB shares).
+- Operating system roots (`C:\Windows`, `System32`, `WinSxS`), Cloud Sync roots, user profile roots, Docker `.vhdx`, and UNC/non-fixed drives.
+- Browser profiles (`History`, `Login Data`, `Cookies`, `Bookmarks`, `places.sqlite`, `logins.json`, `key4.db`, `Extensions`) and JetBrains settings/`plugins`/`LocalHistory`.
+- Strictly `INVESTIGATION_ONLY` ecosystems (`gradle`, `maven`, `nuget`, `go`, `android_sdk`, `android_avd`, `claude_code`, `codex`, `antigravity`).
 
-### 7. Non-Destructive Recycle Bin & Certified Typed Actions
-No raw permanent deletion (`rmdir /s /q` or `Remove-Item -Force`) is ever performed. All filesystem deletions are executed via the native Windows Shell API (`shell32.SHFileOperationW` with `FO_DELETE` and `FOF_ALLOWUNDO`), placing items safely into the **Windows Recycle Bin** where they can be restored if needed. Ephemeral caches for developer and container environments are reclaimed via certified typed CLI handlers (`npm cache clean --force`, `pip cache purge`, `docker builder prune -f`), and all actions enforce fail-closed process guards ensuring running user applications are never terminated or disturbed.
+> **⚠️ Pre-release — Restricted Preview (`v2.6.0`)**: This preview release introduces the Trust & Safety Foundation (`DPAPI`, NTFS identity, Schema v3 plans, Native GUI Approval, Declarative Rule Engine, and Portable Skill adapters). **Destructive recycle execution is temporarily disabled in public pre-release binaries (`RECYCLE_BACKEND_PENDING_NATIVE_VERIFICATION`)** and global `docker`/`npm`/`pip` CLI purges remain `REVIEW_ONLY` until isolated post-release Windows 11 VM verification (`PV01–PV05`) is completed. Not distributed via stable automatic updates.
+
+### 7. Native GUI Gate, COM `IFileOperation` & Restricted Preview
+No raw permanent deletion (`rmdir /s /q` or `Remove-Item -Force`) is ever performed, and `execute-plan --apply` requires manual confirmation in the native Tkinter approval GUI (`Cancel` default focus; no `--yes`/`--force` or stdin bypass). The Windows COM `IFileOperation` backend (`FOF_ALLOWUNDO` + `TSF_DELETE_RECYCLE_IF_POSSIBLE` + BitBucket pre-flight eligibility check) is verified on disposable NTFS test fixtures, while public `v2.6.0` preview binaries refuse destructive recycle execution with reason code `RECYCLE_BACKEND_PENDING_NATIVE_VERIFICATION` until isolated VM verification completes. Global `docker`, `npm`, and `pip` cache purges are downgraded to `REVIEW_ONLY`.
 
 ---
 
@@ -378,7 +378,7 @@ disk_investigator.exe overview D: --backend native
 Recursively analyzes directory sizes down to a specified depth. Uses the high-speed Rust `dust` backend if present, falling back gracefully to the safe Windows native backend.
 
 ```bash
-disk_investigator.exe scan "C:\Users\dell" --depth 2 --only-dir --max-entries 25
+disk_investigator.exe scan "C:\Users\<USER>" --depth 2 --only-dir --max-entries 25
 ```
 
 | Option | Shorthand | Default | Description |
@@ -395,7 +395,7 @@ disk_investigator.exe scan "C:\Users\dell" --depth 2 --only-dir --max-entries 25
 Performs a targeted, deep dive into a specific storage hotspot. Every drilldown operation generates a unique, queryable `snapshot_id` saved under `.investigation_cache/` for audit lineage.
 
 ```bash
-disk_investigator.exe drilldown "C:\Users\dell\AppData\Local" --depth 2 --max-entries 20
+disk_investigator.exe drilldown "C:\Users\<USER>\AppData\Local" --depth 2 --max-entries 20
 ```
 
 ---
@@ -411,7 +411,7 @@ Scans paths for developer dependencies, build outputs, package caches, and virtu
 
 ```bash
 # Scan local repository or directory
-disk_investigator.exe detect-dev "D:\D-Personal\my-project"
+disk_investigator.exe detect-dev "D:\Projects\my-project"
 
 # Include global user caches (AppData, npm, pip)
 disk_investigator.exe detect-dev . --include-global
@@ -424,7 +424,7 @@ disk_investigator.exe detect-dev . --include-global
 Inspects Docker storage footprint on Windows. Identifies:
 - Backing WSL2 `ext4.vhdx` virtual disk locations and actual allocated sizes.
 - Docker daemon breakdown (images, containers, build cache) if Docker daemon is running.
-- **Safety**: Strictly marks `ext4.vhdx` as `BLOCKED` to prevent accidental corruption of WSL2 distributions.
+- **Safety**: Strictly marks `ext4.vhdx` as `BLOCKED` to prevent accidental corruption of WSL2 distributions; `docker builder prune` remains `REVIEW_ONLY` (`DOCKER_PRUNE_SCOPE_UNVERIFIED`) in cleanup execution.
 
 ```bash
 disk_investigator.exe detect-docker
@@ -437,7 +437,7 @@ disk_investigator.exe detect-docker
 Locates individual files exceeding a size threshold (default: 100 MB). Returns an itemized list sorted by size alongside extension-based category breakdowns (Archives, Media, Virtual Disks, Binaries, Documents).
 
 ```bash
-disk_investigator.exe detect-large "C:\Users\dell\Downloads" --min-size-mb 100 --max-entries 50
+disk_investigator.exe detect-large "C:\Users\<USER>\Downloads" --min-size-mb 100 --max-entries 50
 ```
 
 ---
@@ -448,7 +448,7 @@ Generates a structured, auditable `CleanupPlan` without deleting any data. Evalu
 
 ```bash
 # Generate plan for developer artifacts in a folder
-disk_investigator.exe cleanup-plan "D:\D-Personal\old-projects"
+disk_investigator.exe cleanup-plan "D:\Projects\old-projects"
 
 # Generate plan including global caches
 disk_investigator.exe cleanup-plan . --include-global
@@ -489,15 +489,23 @@ disk_investigator.exe cleanup-plan . --include-global
 
 Executes specific approved items from an existing `CleanupPlan`.
 
-- **Dry-Run by Default**: Without `--apply`, previews actions and runs pre-flight TOCTOU / policy verification without moving any files.
+- **Dry-Run by Default**: Without `--apply`, previews actions and runs pre-flight TOCTOU / policy verification without moving any files (`"status": "dry_run"`, exit code `0`). Mixed-validity dry-run selections return `"partial"` (`3`), and malformed, missing, expired, or tampered `execute-plan` errors return `"failed"` (`1`).
 - **Explicit Item Selection Required**: Must pass `--items <id1,id2,...>` to select exact IDs.
-- **Windows Recycle Bin**: When `--apply` is specified, items are moved to the Windows Recycle Bin (`FOF_ALLOWUNDO`).
+- **Public Pre-release Gate**: Public `v2.6.0` preview binaries still validate, preview, and invoke the Native Tkinter Approval GUI on `--apply`, then refuse destructive recycle execution cleanly with `RECYCLE_BACKEND_PENDING_NATIVE_VERIFICATION` (`"status": "failed"`, exit code `1`) with zero files modified.
+- **Deterministic Exit Codes & Structured JSON Contract**:
+  Every outcome and `execute-plan` error emits valid, parseable JSON on `stdout` (`{"status": ..., "execution": ...}` or `{"status": "failed", "error": ...}`). **Non-zero exit codes still emit valid JSON** and must be parsed by AI agents (`exit code 2` overlaps `argparse` CLI syntax errors on `stderr` — distinguish human cancellation via JSON `"status": "cancelled"`):
+  - `0` -> `"dry_run"` (`DRY_RUN`) or `"success"` (`SUCCESS`)
+  - `1` -> `"failed"` (`FAILED`, including `execute-plan` malformed/missing/expired/tampered errors)
+  - `2` -> `"cancelled"` (`CANCELLED` — user denied / closed GUI / Esc / timeout before side effects)
+  - `3` -> `"partial"` (`PARTIAL` — partial execution/mixed-validity dry-run; never masks `CANCELLED` if prior items succeeded)
+  - `4` -> `"uncertain"` (`UNCERTAIN` — highest priority unverified outcome or post-dispatch exception; remaining batch halted)
+  - `5` -> `"skipped"` (`SKIPPED` — all items skipped with zero side effects, e.g. `APP_RUNNING_SKIP`)
 
 ```bash
 # 1. Preview execution in Dry-Run mode
 disk_investigator.exe execute-plan plan_9f81a7b4 --items 1,2
 
-# 2. Apply execution ONLY after explicit human approval
+# 2. Apply execution ONLY after explicit human GUI confirmation
 disk_investigator.exe execute-plan plan_9f81a7b4 --items 1,2 --apply
 ```
 
@@ -563,8 +571,8 @@ disk_investigator.exe update --yes --json
     "previous_version": "2.4.3",
     "target_version": "2.4.4",
     "asset_name": "disk_investigator.exe",
-    "staged_path": "C:\\Users\\dell\\AppData\\Local\\DiskInvestigator\\updates\\staged\\disk_investigator.exe",
-    "target_path": "C:\\Users\\dell\\AppData\\Local\\DiskInvestigator\\bin\\disk_investigator.exe",
+    "staged_path": "C:\\Users\\<USER>\\AppData\\Local\\DiskInvestigator\\updates\\staged\\disk_investigator.exe",
+    "target_path": "C:\\Users\\<USER>\\AppData\\Local\\DiskInvestigator\\bin\\disk_investigator.exe",
     "message": "Update staged successfully. Handoff installer started."
   }
 }
@@ -572,12 +580,12 @@ disk_investigator.exe update --yes --json
 
 ---
 
-## AI Agent Integration (Google Antigravity Skill)
+## AI Agent Integration (Multi-Agent Portable Skill)
 
-Disk Investigator natively registers as the **`/disk-cleanup`** skill in Google Antigravity:
+Disk Investigator ships portable **`/disk-cleanup`** skill assets under `skills/disk-cleanup/`:
 
-- **Location**: `C:\Users\dell\.gemini\config\skills\disk-cleanup\SKILL.md`
-- **Agent Prompt**: Type `/disk-cleanup` in chat to initiate a guided storage investigation.
+- **Google Antigravity (Automated Installer Deployment)**: Deployed and SHA-256 tracked by `disk-investigator-setup.exe` to `%USERPROFILE%\.gemini\config\skills\disk-cleanup\SKILL.md` (with user-modification backup/preservation).
+- **OpenAI Codex CLI & Claude Code (Portable Manual Adapters)**: Packaged under `skills/disk-cleanup/agents/openai.yaml` (`allow_implicit_invocation: false`) and `skills/disk-cleanup/adapters/claude-code/SKILL.md` (`disable-model-invocation: true`) for documented manual installation. See [Agent Compatibility](docs/compatibility/agent-support.md) for deployment scope (native Codex/Claude runtime integration is outside host test coverage).
 
 ### Agent Workflow:
 ```
@@ -597,7 +605,7 @@ User: "Ổ D của tôi sắp đầy, hãy điều tra giúp tôi."
 
 ## Testing & Verification
 
-The test suite includes **187 comprehensive unit, integration, lifecycle, and packaged E2E tests (187/187 passed, 100% green)** covering all 8 storage domains, capability discovery, TOCTOU drift detection, HMAC plan integrity, 8.3 alias defense, Recycle Bin operations, typed action registry, non-blocking SWR update cache, and in-app self-update lifecycle:
+The test suite verifies all storage domains, DPAPI key storage, COM Recycle Bin operations, NTFS FileIdInfo/fingerprint checks, native Tkinter approval gates, declarative rules across 13 priority ecosystems, lifecycle installers/uninstallers, and packaged standalone EXEs:
 
 ```bash
 # Run full test suite using Python test runner
@@ -605,57 +613,39 @@ python -m unittest discover -s disk_investigator/tests -v
 ```
 
 ### Verified Test Categories:
-- **`TestCapabilities`**: Probe mocking, registry checks, filesystem & executable detection across 17 applications.
+- **`TestCapabilities`**: Probe mocking, registry checks, filesystem & executable detection across supported ecosystems.
 - **`TestMultiDomainDetectors`**: Chromium, Outlook, Office/Teams, Adobe, DaVinci, CapCut, OBS Studio, Steam, Ollama, HuggingFace, DICOM.
-- **`TestFalsePositives`**: 13 mandatory boundary vectors (active OBS recordings, Outlook PST/OST, DaVinci project DBs, Premiere source media, Steam game installs, DICOM medical files).
-- **`TestActionFramework`**: Action registry, tri-state process guards, Schema v2 validation, HMAC sealing of semantic provenance and action binding.
-- **`TestBackends`**: Tests `dust` JSON parsing, native `os.scandir` fallback, partial traversal, and child incomplete flags.
-- **`TestClassifiers`**: Verifies `CLEANABLE`, `REVIEW_REQUIRED`, and `BLOCKED` policy enforcement across OS paths, Cloud Sync roots, and Docker VHDX.
-- **`TestDetectors`**: Tests `DeveloperDetector` (stale `node_modules`, `.venv`), `DockerDetector`, and `LargeFilesDetector`.
-- **`TestPathPolicy`**: Tests NT canonicalization, critical boundary evaluation, and network share detection.
-- **`TestServices`**: Tests `ScanService` and `DrilldownService` snapshot lifecycle.
-- **`TestUpdateEngine` & `TestInstaller`**: Non-blocking SWR background worker, 24-hour cache TTL, PID concurrency lock, SHA-256 checksum verification, atomic swap & rollback, and packaged binary E2E self-update lifecycle.
-- **`TestDestructiveE2E`**: 20 rigorous safety tests:
-  - Recycle Bin sibling preservation
-  - TOCTOU size drift and mtime drift refusal
-  - Directory junction swap refusal (direct and parent junctions)
-  - Windows 8.3 short-name alias bypass refusal
-  - HMAC tamper detection and invalid hash refusal
-  - Duplicate item ID refusal
-  - Non-fixed / mapped drive refusal
-  - Cross-volume free space delta measurement
+- **`TestDeclarativeRuleEngineAndEcosystems`**: Strict JSON rule validation, reparse refusal, Firefox/Brave/CocCoc/JetBrains positive/protected fixtures, and `D07` refusal for all 9 investigation-only ecosystems.
+- **`TestFalsePositives`**: Mandatory boundary vectors (active OBS recordings, Outlook PST/OST, DaVinci project DBs, Premiere source media, Steam game installs, DICOM medical files).
+- **`TestActionFramework` & `TestV26SecurityHardening`**: Unified `ActionResult` accounting, tri-state process guards, Schema v3 strict parsing, DPAPI HMAC keys, COM `IFileOperation` recycle/restore, NTFS File ID replacement, hardlink/ADS/reparse refusals, native Tkinter approval GUI (`WM_CLOSE` + headless denial), and cross-process concurrency locking.
+- **`TestBackends` / `TestClassifiers` / `TestDetectors` / `TestPathPolicy` / `TestServices` / `TestUpdateEngine` / `TestInstaller` / `TestUninstallEngine` / `TestPackagedSelfUpdateE2E`**.
+
+See [Verification Report](docs/reports/v2.6.0-verification-report.md) and [SECURITY.md](SECURITY.md) for current verification scope and open VM requirements.
 
 ---
 
 ## Project Structure
 
 ```
-d:\D-Personal\disk-cleaner\
-├── disk_investigator.exe      # Single-file standalone executable (in root)
-├── build.cmd                 # One-click Windows build script
-├── build_exe.py              # Packaging script enforcing single .exe & history
-├── build_history.json        # Build manifest tracking version, hash, timestamp
-├── README.md                 # Project documentation & reference manual
-├── ARCHITECTURE.md           # In-depth architectural design specifications
-├── PROJECT_STATE.md          # Current project state & audit log
-│
-├── disk_investigator/        # Core Python package
-│   ├── __init__.py           # Package version definition (v2.4.4)
-│   ├── __main__.py           # Application entry point
-│   ├── cli.py                # Command-line interface & argument parser
-│   ├── capabilities.py       # Host environment & tool capability discovery
-│   ├── models.py             # Data models & JSON serialization schemas
-│   ├── path_policy.py        # Path canonicalization & safety boundaries
-│   ├── backends/             # Dust & Native Windows scanners
-│   ├── classifiers/          # Semantic classifiers & risk evaluation
-│   ├── detectors/            # Multi-domain storage detectors (Browser, Office, Creator, etc.)
-│   ├── cleanup/              # Signed plan generator & safe executor
-│   ├── services/             # Scan & drill-down snapshot services
-│   └── tests/                # 187 comprehensive unit, integration, lifecycle & E2E tests
-│
-└── skills/
-    └── disk-cleanup/         # Antigravity AI Agent Skill definition
-        └── SKILL.md          # Skill instructions & conversational prompts
+disk-cleaner/
+├── disk_investigator.exe          # Standalone CLI binary
+├── disk-investigator-setup.exe    # 1-Click Installer EXE
+├── disk-investigator-uninstall.exe# Standalone Uninstaller EXE
+├── build_exe.py / build_installer.py / build_uninstaller.py
+├── build_info.json & build_history.json
+├── README.md / CHANGELOG.md / SECURITY.md / ARCHITECTURE.md / PROJECT_STATE.md
+├── docs/                          # Threat model, approval protocol, filesystem safety, reports
+├── disk_investigator/             # Core Python package (v2.6.0)
+│   ├── __init__.py                # Canonical __version__ = "2.6.0"
+│   ├── policy_constants.py        # Central D07 & protected-name constants
+│   ├── platform/windows/          # DPAPI, NTFS FileIdInfo, filesystem guards, COM Recycle Bin
+│   ├── detectors/rule_engine/     # Stdlib JSON declarative rule validator/matcher/loader
+│   ├── rules/                     # Bundled 13 ecosystem JSON rules (Schema v1.0)
+│   ├── cleanup/                   # Schema v3 planner, Tkinter approval GUI, concurrency lock, executor
+│   ├── lifecycle/                 # Installer/uninstaller core & Tkinter GUI
+│   ├── updates/                   # SWR update checker & verified handoff
+│   └── tests/                     # Full unittest & packaged E2E suite
+└── skills/disk-cleanup/           # Portable multi-agent skill (Antigravity, Codex, Claude Code)
 ```
 
 ---
